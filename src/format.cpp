@@ -194,12 +194,12 @@ static std::vector<uint8_t> encLz(const std::string& d) {
     };
     auto add = [&](size_t p) { if (p + 2 < d.size()) latest[keyAt(p)] = p; };
     auto match = [&](size_t p, size_t& distance, size_t& length) {
-        if (p + 3 >= d.size()) return false;
+        if (p + 2 >= d.size()) return false;
         auto it = latest.find(keyAt(p));
         if (it == latest.end() || it->second >= p) return false;
         size_t candidate = it->second, dist = p - candidate, n = 3;
         while (p + n < d.size() && d[candidate + (n % dist)] == d[p + n]) ++n;
-        if (n < 4) return false;
+        if (n < 3) return false;
         distance = dist; length = n; return true;
     };
     size_t p = 0;
@@ -257,7 +257,7 @@ static std::string decLz(const std::vector<uint8_t>& p, uint64_t count) {
             pos += size_t(bytes);
         } else if (tag == 1) {
             uint64_t distance = readVar(), n = readVar();
-            if (!distance || distance > out.size() || n < 4 || n > count - out.size())
+            if (!distance || distance > out.size() || n < 3 || n > count - out.size())
                 throw std::runtime_error("invalid LZ back-reference");
             for (uint64_t i = 0; i < n; ++i) out.push_back(out[out.size() - size_t(distance)]);
         } else throw std::runtime_error("unknown LZ token");
