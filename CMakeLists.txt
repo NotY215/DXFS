@@ -106,3 +106,8 @@ add_test(NAME pi_constant
         -DDXTOOL=$<TARGET_FILE:dxtool>
         -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/pi_test.cmake)
+add_test(NAME lz_roundtrip
+        COMMAND ${CMAKE_COMMAND}
+        -DDXTOOL=$<TARGET_FILE:dxtool>
+        -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/lz_test.cmake)
