@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <limits>
+#include <unordered_map>
 
 namespace dx {
 
@@ -36,6 +38,7 @@ const char* kindName(Kind k) {
         case Kind::Lcg:      return "lcg";
         case Kind::Pattern:  return "pattern";
         case Kind::Blocked:  return "blocked";
+        case Kind::Lz:       return "lz";
     }
     return "?";
 }
@@ -177,6 +180,89 @@ static std::string decRle(const std::vector<uint8_t>& p, uint64_t count) {
         char c = (d == 10) ? '.' : char('0' + int(d));
         for (uint64_t i = 0; i < run && out.size() < count; ++i) out.push_back(c);
     }
+    return out;
+}
+
+
+ // DX-LZ: tag 0 = packed literal run; tag 1 = backward distance/length.
+static std::vector<uint8_t> encLz(const std::string& d) {
+    std::vector<uint8_t> out;
+    std::unordered_map<uint32_t, size_t> latest;
+    auto cell = [](char c) -> uint32_t { return c == '.' ? 10u : uint32_t(c - '0'); };
+    auto keyAt = [&](size_t p) -> uint32_t {
+        return cell(d[p]) * 121u + cell(d[p + 1]) * 11u + cell(d[p + 2]);
+    };
+    auto add = [&](size_t p) { if (p + 2 < d.size()) latest[keyAt(p)] = p; };
+    auto match = [&](size_t p, size_t& distance, size_t& length) {
+        if (p + 3 >= d.size()) return false;
+        auto it = latest.find(keyAt(p));
+        if (it == latest.end() || it->second >= p) return false;
+        size_t candidate = it->second, dist = p - candidate, n = 3;
+        while (p + n < d.size() && d[candidate + (n % dist)] == d[p + n]) ++n;
+        if (n < 4) return false;
+        distance = dist; length = n; return true;
+    };
+    size_t p = 0;
+    while (p < d.size()) {
+        size_t distance = 0, length = 0;
+        if (match(p, distance, length)) {
+            out.push_back(1); putVarint(out, distance); putVarint(out, length);
+            for (size_t i = 0; i < length; ++i) add(p + i);
+            p += length; continue;
+        }
+        size_t start = p++;
+        add(start);
+        while (p < d.size() && !match(p, distance, length)) add(p++);
+        size_t count = p - start;
+        out.push_back(0); putVarint(out, count);
+        for (size_t i = 0; i < count; i += 2) {
+            uint8_t a = uint8_t(cell(d[start + i]));
+            uint8_t b = i + 1 < count ? uint8_t(cell(d[start + i + 1])) : 0;
+            out.push_back(uint8_t((a << 4) | b));
+        }
+    }
+    return out;
+}
+
+static std::string decLz(const std::vector<uint8_t>& p, uint64_t count) {
+    if (count > uint64_t((std::numeric_limits<size_t>::max)()))
+        throw std::runtime_error("LZ output too large");
+    std::string out; out.reserve(size_t(count));
+    size_t pos = 0;
+    auto readVar = [&]() -> uint64_t {
+        uint64_t value = 0; unsigned shift = 0;
+        while (pos < p.size() && shift <= 63) {
+            uint8_t b = p[pos++];
+            if (shift == 63 && (b & 0x7E)) throw std::runtime_error("invalid LZ varint");
+            value |= uint64_t(b & 0x7F) << shift;
+            if (!(b & 0x80)) return value;
+            shift += 7;
+        }
+        throw std::runtime_error("truncated LZ varint");
+    };
+    while (out.size() < size_t(count)) {
+        if (pos >= p.size()) throw std::runtime_error("truncated LZ token");
+        uint8_t tag = p[pos++];
+        if (tag == 0) {
+            uint64_t n = readVar();
+            if (!n || n > count - out.size()) throw std::runtime_error("invalid LZ literal length");
+            uint64_t bytes = (n + 1) / 2;
+            if (bytes > p.size() - pos) throw std::runtime_error("truncated LZ literals");
+            for (uint64_t i = 0; i < n; ++i) {
+                uint8_t b = p[pos + size_t(i / 2)];
+                uint8_t v = (i & 1) ? (b & 15) : (b >> 4);
+                if (v > 10) throw std::runtime_error("invalid LZ digit cell");
+                out.push_back(v == 10 ? '.' : char('0' + v));
+            }
+            pos += size_t(bytes);
+        } else if (tag == 1) {
+            uint64_t distance = readVar(), n = readVar();
+            if (!distance || distance > out.size() || n < 4 || n > count - out.size())
+                throw std::runtime_error("invalid LZ back-reference");
+            for (uint64_t i = 0; i < n; ++i) out.push_back(out[out.size() - size_t(distance)]);
+        } else throw std::runtime_error("unknown LZ token");
+    }
+    if (pos != p.size()) throw std::runtime_error("trailing LZ payload data");
     return out;
 }
 
@@ -397,6 +483,7 @@ std::string materialize(const File& f) {
         case Kind::Packed:  return decPacked(f.payload, f.count);
         case Kind::Rle:     return decRle(f.payload, f.count);
         case Kind::Pattern: return decPattern(f.payload, f.count);
+        case Kind::Lz:      return decLz(f.payload, f.count);
         case Kind::Constant: return constantDigits(f.payload.empty() ? 0 : f.payload[0], f.count);
         case Kind::Lcg: {
             uint64_t s = 0;
@@ -420,6 +507,7 @@ File encode(const std::string& raw, const std::string& mode) {
     if (mode == "packed")  { File f; f.kind = Kind::Packed;  f.count = n; f.payload = encPacked(digits);  return f; }
     if (mode == "rle")     { File f; f.kind = Kind::Rle;     f.count = n; f.payload = encRle(digits);     return f; }
     if (mode == "pattern") { File f; f.kind = Kind::Pattern; f.count = n; f.payload = encPattern(digits); return f; }
+    if (mode == "lz")      { File f; f.kind = Kind::Lz; f.count = n; f.payload = encLz(digits); return f; }
 
     if (mode == "pi" || mode == "e" || mode == "tau" || mode == "phi" ||
         mode == "sqrt2" || mode == "gamma" || mode == "delta_feig" ||
@@ -470,9 +558,11 @@ File encode(const std::string& raw, const std::string& mode) {
     File a{Kind::Packed,  n, encPacked(digits)};
     File b{Kind::Rle,     n, encRle(digits)};
     File c{Kind::Pattern, n, encPattern(digits)};
+    File d{Kind::Lz, n, encLz(digits)};
     const File* best = &a;
     if (b.payload.size() < best->payload.size()) best = &b;
     if (c.payload.size() < best->payload.size()) best = &c;
+    if (d.payload.size() < best->payload.size()) best = &d;
     return *best;
 }
 
