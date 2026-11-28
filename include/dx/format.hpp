@@ -16,6 +16,7 @@ namespace dx {
         Lcg      = 3,
         Pattern  = 4,
         Blocked  = 5,
+    Lz       = 6,   // dictionary references to earlier digit sequences
     };
 
     const char* kindName(Kind k);
