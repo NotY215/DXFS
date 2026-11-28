@@ -42,10 +42,11 @@ Binaries:
 | packed   | 19 digits per uint64              | 42.1 KB     | 42.1 KB   |
 | rle      | (digit, run) pairs                | varies      | small     |
 | pattern  | one period + repeat count         | no gain     | 2 B       |
+| lz       | packed literals + backward refs   | varies      | varies    |
 | constant | 1-byte id, digits recomputed      | n/a         | **33 B**  |
 | lcg      | 8-byte seed                       | 40 B        | n/a       |
 
-See `src/format.cpp` for the details.
+The `lz` codec stores repeated numeric sequences as backward distance/length references. `auto` compares it with the existing codecs and selects the smallest payload. Use `--mode lz` to force it.\n\nSee `src/format.cpp` for the details.
 
 # File tree recap
 ```
