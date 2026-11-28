@@ -31,10 +31,10 @@
 static const wchar_t* APP_CLASS = L"DxStudioWnd";
 static const wchar_t* APP_TITLE = L"DX Studio";
 
-constexpr int    DPR            = 80;
-constexpr size_t MAX_BUFFER     = 1000000000ULL;
-constexpr UINT_PTR TIMER_CARET  = 1;
-constexpr UINT_PTR TIMER_GEN    = 2;
+constexpr int    DPR = 80;
+constexpr size_t MAX_BUFFER = 1000000000ULL;
+constexpr UINT_PTR TIMER_CARET = 1;
+constexpr UINT_PTR TIMER_GEN = 2;
 constexpr UINT     GEN_SLICE_MS = 25;
 constexpr size_t   GEN_ITER_PER_CHK = 64;
 
@@ -198,7 +198,8 @@ struct SqrtGen : SeriesGen {
     const char* nm_;
 
     SqrtGen(size_t target, uint64_t N, const char* nm, uint8_t id)
-        : N_(N), target_(target ? target : 1), id_(id), nm_(nm) {}
+        : N_(N), target_(target ? target : 1), id_(id), nm_(nm) {
+    }
 
     size_t step(size_t iters) override {
         if (!init_) {
@@ -263,7 +264,8 @@ struct PhiGen : SeriesGen {
     bool done_ = false;
 
     explicit PhiGen(size_t target)
-        : inner_(target, 5, "phi", 3), target_(target ? target : 1) {}
+        : inner_(target, 5, "phi", 3), target_(target ? target : 1) {
+    }
 
     size_t step(size_t iters) override {
         if (done_) return target_;
@@ -315,7 +317,8 @@ struct PrefixGen : SeriesGen {
     const char* nm_;
 
     PrefixGen(size_t target, uint8_t id, const char* nm)
-        : target_(target ? target : 1), id_(id), nm_(nm) {}
+        : target_(target ? target : 1), id_(id), nm_(nm) {
+    }
 
     size_t step(size_t) override {
         if (cached_.empty()) {
@@ -388,7 +391,7 @@ struct Zeta3Gen : SeriesGen {
 // ====================================================================
 
 struct App {
-    HWND   hwnd  = nullptr;
+    HWND   hwnd = nullptr;
     HFONT  hFont = nullptr;
     int charW = 8, charH = 16, lineH = 18;
 
@@ -406,7 +409,7 @@ struct App {
     size_t topLine = 0;
 
     bool insert = true;
-    bool dirty  = false;
+    bool dirty = false;
     bool cursorVisible = true;
 
     bool panning = false;
@@ -450,10 +453,10 @@ static std::wstring toW(const std::string& s) {
 static std::string toU8(const std::wstring& w) {
     if (w.empty()) return "";
     int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(),
-                                nullptr, 0, nullptr, nullptr);
+        nullptr, 0, nullptr, nullptr);
     std::string s((size_t)n, '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(),
-                        s.data(), n, nullptr, nullptr);
+        s.data(), n, nullptr, nullptr);
     return s;
 }
 static int digitX(int c) { return c + c / 5; }
@@ -506,7 +509,7 @@ static void measureFont() {
 
 static int gridRowsVisible() {
     int statusH = g.lineH + 4;
-    int barH    = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
+    int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
     int gridTop = 6;
     int gridBottom = g.clientH - statusH - barH - 4;
     int rows = (gridBottom - gridTop) / g.lineH;
@@ -519,11 +522,11 @@ static void updateScrollbar() {
     int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
-    si.fMask  = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
-    si.nMin   = 0;
-    si.nMax   = totalLines > 0 ? totalLines - 1 : 0;
-    si.nPage  = (UINT)(rows > 0 ? rows : 1);
-    si.nPos   = (int)g.topLine;
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
+    si.nMin = 0;
+    si.nMax = totalLines > 0 ? totalLines - 1 : 0;
+    si.nPage = (UINT)(rows > 0 ? rows : 1);
+    si.nPos = (int)g.topLine;
     SetScrollInfo(g.hwnd, SB_VERT, &si, TRUE);
 }
 
@@ -608,7 +611,7 @@ static void paint(HDC hdc, int w, int h) {
     SetBkMode(hdc, TRANSPARENT);
 
     int statusH = g.lineH + 4;
-    int barH    = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
+    int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
     int gridTop = 6;
     int gridBottom = h - statusH - barH - 4;
     int rows = (gridBottom - gridTop) / g.lineH;
@@ -628,7 +631,8 @@ static void paint(HDC hdc, int w, int h) {
             buf = lazyBuf.data();
             if (lazyBuf.size() < visLen) visLen = lazyBuf.size();
         }
-    } else {
+    }
+    else {
         if (visStart < g.digits.size()) {
             visLen = (std::min)((size_t)rows * DPR, g.digits.size() - visStart);
             buf = g.digits.data() + visStart;
@@ -681,7 +685,8 @@ static void paint(HDC hdc, int w, int h) {
                 HBRUSH cb = CreateSolidBrush(RGB(230, 230, 230));
                 FillRect(hdc, &cur, cb);
                 DeleteObject(cb);
-            } else {
+            }
+            else {
                 RECT cur = { x, y, x + g.charW, y + g.charH };
                 HBRUSH cb = CreateSolidBrush(RGB(0, 120, 215));
                 FillRect(hdc, &cur, cb);
@@ -726,7 +731,7 @@ static void paint(HDC hdc, int w, int h) {
         DeleteObject(sb);
 
         size_t curDisp = total == 0 ? 1 :
-                         (g.cursor < total ? g.cursor + 1 : (size_t)total + 1);
+            (g.cursor < total ? g.cursor + 1 : (size_t)total + 1);
         std::wstring s = L" ";
         s += std::to_wstring(curDisp);
         s += L"/";
@@ -748,7 +753,8 @@ static void paint(HDC hdc, int w, int h) {
             s += L"/";
             s += std::to_wstring(g.blockReader.blockCount());
             s += L" blocks";
-        } else {
+        }
+        else {
             s += L"   payload="; s += std::to_wstring(g.file.payload.size());
             s += L" B";
             if (!g.digits.empty() && g.file.payload.size() > 0) {
@@ -770,15 +776,16 @@ static void paint(HDC hdc, int w, int h) {
             s += L" / ";
             s += std::to_wstring(g.genTarget);
             s += L" digits...  (Esc to cancel)";
-        } else {
+        }
+        else {
             s += toW(g.message);
         }
 
         RECT tr = sr; tr.left += 8; tr.top += 3;
         SetTextColor(hdc, RGB(200, 205, 215));
         DrawTextW(hdc, s.c_str(), -1, &tr,
-                  DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX |
-                  DT_END_ELLIPSIS);
+            DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX |
+            DT_END_ELLIPSIS);
     }
 }
 
@@ -823,21 +830,24 @@ static bool doSaveTo(const std::string& p) {
             f.payload.push_back((uint8_t)g.lastConstantId);
             g.file = f;
             bytes = dx::serialize(f);
-        } else if (g.mode == "blocked") {
+        }
+        else if (g.mode == "blocked") {
             dx::BlockWriter bw;
             bw.append(g.digits);
             bytes = bw.finish();
             g.file = {};
             g.file.kind = dx::Kind::Blocked;
             g.file.count = g.digits.size();
-        } else if (g.mode == "auto" && g.digits.size() >= 1000000) {
+        }
+        else if (g.mode == "auto" && g.digits.size() >= 1000000) {
             dx::BlockWriter bw;
             bw.append(g.digits);
             bytes = bw.finish();
             g.file = {};
             g.file.kind = dx::Kind::Blocked;
             g.file.count = g.digits.size();
-        } else {
+        }
+        else {
             g.file = dx::encode(g.digits, g.mode);
             bytes = dx::serialize(g.file);
         }
@@ -858,7 +868,8 @@ static bool doSaveTo(const std::string& p) {
         g.message = buf;
         refreshTitle();
         return true;
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e) {
         g.message = std::string("Save error: ") + e.what();
         return false;
     }
@@ -869,12 +880,12 @@ static bool doSaveAs() {
     if (!g.path.empty()) lstrcpynW(fn, toW(g.path).c_str(), MAX_PATH);
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = g.hwnd;
+    ofn.hwndOwner = g.hwnd;
     ofn.lpstrFilter = L"DX Files (*.dx)\0*.dx\0All Files (*.*)\0*.*\0";
-    ofn.lpstrFile   = fn;
-    ofn.nMaxFile    = MAX_PATH;
+    ofn.lpstrFile = fn;
+    ofn.nMaxFile = MAX_PATH;
     ofn.lpstrDefExt = L"dx";
-    ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if (!GetSaveFileNameW(&ofn)) return false;
     return doSaveTo(toU8(fn));
 }
@@ -883,12 +894,12 @@ static void doOpen() {
     wchar_t fn[MAX_PATH] = L"";
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = g.hwnd;
+    ofn.hwndOwner = g.hwnd;
     ofn.lpstrFilter =
         L"DX Files (*.dx)\0*.dx\0Digit Text (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
-    ofn.lpstrFile   = fn;
-    ofn.nMaxFile    = MAX_PATH;
-    ofn.Flags       = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    ofn.lpstrFile = fn;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (!GetOpenFileNameW(&ofn)) return;
 
     std::string p = toU8(fn);
@@ -952,7 +963,8 @@ static void doOpen() {
                 InvalidateRect(g.hwnd, nullptr, FALSE);
                 return;
             }
-        } catch (...) {}
+        }
+        catch (...) {}
         g.message = "Load error: " + err;
         return;
     }
@@ -973,7 +985,7 @@ static void doOpen() {
         g.lastConstantId = -1;
     resetEditHistory();
     g.message = "Loaded " + std::to_string(g.digits.size()) + " digits (" +
-                dx::kindName(g.file.kind) + ")";
+        dx::kindName(g.file.kind) + ")";
     refreshTitle();
     ensureCursorVisible();
     InvalidateRect(g.hwnd, nullptr, FALSE);
@@ -984,15 +996,15 @@ static void doOpen() {
 // --------------------------------------------------------------------
 static std::unique_ptr<SeriesGen> makeGen(int k, size_t n) {
     switch (k) {
-        case 0: return std::unique_ptr<SeriesGen>(new PiGen(n));
-        case 1: return std::unique_ptr<SeriesGen>(new EGen(n));
-        case 2: return std::unique_ptr<SeriesGen>(new TauGen(n));
-        case 3: return std::unique_ptr<SeriesGen>(new PhiGen(n));
-        case 4: return std::unique_ptr<SeriesGen>(new SqrtGen(n, 2, "sqrt2", 4));
-        case 5: return std::unique_ptr<SeriesGen>(new PrefixGen(n, 5, "gamma"));
-        case 6: return std::unique_ptr<SeriesGen>(new PrefixGen(n, 6, "delta_feig"));
-        case 7: return std::unique_ptr<SeriesGen>(new PrefixGen(n, 7, "alpha_feig"));
-        case 8: return std::unique_ptr<SeriesGen>(new Zeta3Gen(n));
+    case 0: return std::unique_ptr<SeriesGen>(new PiGen(n));
+    case 1: return std::unique_ptr<SeriesGen>(new EGen(n));
+    case 2: return std::unique_ptr<SeriesGen>(new TauGen(n));
+    case 3: return std::unique_ptr<SeriesGen>(new PhiGen(n));
+    case 4: return std::unique_ptr<SeriesGen>(new SqrtGen(n, 2, "sqrt2", 4));
+    case 5: return std::unique_ptr<SeriesGen>(new PrefixGen(n, 5, "gamma"));
+    case 6: return std::unique_ptr<SeriesGen>(new PrefixGen(n, 6, "delta_feig"));
+    case 7: return std::unique_ptr<SeriesGen>(new PrefixGen(n, 7, "alpha_feig"));
+    case 8: return std::unique_ptr<SeriesGen>(new Zeta3Gen(n));
     }
     return nullptr;
 }
@@ -1058,7 +1070,8 @@ static void doInstantGenLcg(size_t n, uint64_t seed) {
 
 static void doInstantGenPattern(size_t n, const std::string& patRaw) {
     std::string pat = patRaw;
-    try { pat = dx::normalizeDigitStream(patRaw); } catch (...) {}
+    try { pat = dx::normalizeDigitStream(patRaw); }
+    catch (...) {}
     if (pat.empty()) { g.message = "Pattern must have digits"; return; }
     if (n > MAX_BUFFER) n = MAX_BUFFER;
     std::string sample;
@@ -1087,7 +1100,8 @@ static void doCopy() {
         size_t lo, hi; selRange(lo, hi);
         if (g.lazyMode) data = g.blockReader.readRange(lo, hi - lo);
         else            data = g.digits.substr(lo, hi - lo);
-    } else {
+    }
+    else {
         data = g.lazyMode ? g.blockReader.readRange(0, total) : g.digits;
     }
     if (!OpenClipboard(g.hwnd)) return;
@@ -1154,7 +1168,7 @@ static void doSelectAll() {
 //  Input bar
 // --------------------------------------------------------------------
 static void showBar(App::Bar b, const std::string& prompt,
-                    const std::string& initial = "") {
+    const std::string& initial = "") {
     g.bar = b; g.barPrompt = prompt; g.barText = initial;
     InvalidateRect(g.hwnd, nullptr, FALSE);
 }
@@ -1167,7 +1181,7 @@ static void hideBar() {
 static void findNextFrom(size_t from) {
     if (g.lastFind.empty()) { g.message = "Nothing to find"; return; }
     std::string hay = g.lazyMode ? g.blockReader.readRange(0, g.blockReader.count())
-                                 : g.digits;
+        : g.digits;
     size_t pos = hay.find(g.lastFind, from);
     if (pos == std::string::npos) pos = hay.find(g.lastFind, 0);
     if (pos != std::string::npos) {
@@ -1175,7 +1189,8 @@ static void findNextFrom(size_t from) {
         g.anchor = pos + g.lastFind.size();
         ensureCursorVisible();
         g.message = "Found at offset " + std::to_string(pos);
-    } else {
+    }
+    else {
         g.message = "Not found: " + g.lastFind;
     }
 }
@@ -1185,51 +1200,57 @@ static void commitBar() {
     std::string text = g.barText;
     hideBar();
     switch (b) {
-        case App::Bar::Find:
-            g.lastFind = text;
-            findNextFrom(0);
-            break;
-        case App::Bar::Jump:
-            try {
-                size_t n = (size_t)std::stoull(text);
-                uint64_t total = totalDigits();
-                if (total == 0) n = 0;
-                else if ((uint64_t)n > total) n = (size_t)total;
-                g.cursor = n;
-                g.anchor = n;
-                ensureCursorVisible();
-                g.message = "Jumped to offset " + std::to_string(n);
-            } catch (...) { g.message = "Invalid offset"; }
-            break;
-        case App::Bar::GenCount:
-            try {
-                size_t n = (size_t)std::stoull(text);
-                if (n == 0) { g.message = "Count must be > 0"; break; }
-                if (g.pendingGen == IDM_GEN_LCG) {
-                    g.pendingGenCount = n;
-                    showBar(App::Bar::GenPattern, "seed: ", "42");
-                } else if (g.pendingGen == IDM_GEN_PATTERN) {
-                    g.pendingGenCount = n;
-                    showBar(App::Bar::GenPattern, "pattern: ", "3141592653");
-                } else {
-                    startStreamingGen(g.pendingGen, n);
-                    g.pendingGen = 0;
-                }
-            } catch (...) { g.message = "Invalid count"; }
-            break;
-        case App::Bar::GenPattern:
-            try {
-                if (g.pendingGen == IDM_GEN_LCG) {
-                    uint64_t seed = std::strtoull(text.c_str(), nullptr, 10);
-                    doInstantGenLcg(g.pendingGenCount, seed);
-                } else if (g.pendingGen == IDM_GEN_PATTERN) {
-                    doInstantGenPattern(g.pendingGenCount, text);
-                }
-            } catch (...) { g.message = "Invalid"; }
-            g.pendingGen = 0;
-            g.pendingGenCount = 0;
-            break;
-        default: break;
+    case App::Bar::Find:
+        g.lastFind = text;
+        findNextFrom(0);
+        break;
+    case App::Bar::Jump:
+        try {
+            size_t n = (size_t)std::stoull(text);
+            uint64_t total = totalDigits();
+            if (total == 0) n = 0;
+            else if ((uint64_t)n > total) n = (size_t)total;
+            g.cursor = n;
+            g.anchor = n;
+            ensureCursorVisible();
+            g.message = "Jumped to offset " + std::to_string(n);
+        }
+        catch (...) { g.message = "Invalid offset"; }
+        break;
+    case App::Bar::GenCount:
+        try {
+            size_t n = (size_t)std::stoull(text);
+            if (n == 0) { g.message = "Count must be > 0"; break; }
+            if (g.pendingGen == IDM_GEN_LCG) {
+                g.pendingGenCount = n;
+                showBar(App::Bar::GenPattern, "seed: ", "42");
+            }
+            else if (g.pendingGen == IDM_GEN_PATTERN) {
+                g.pendingGenCount = n;
+                showBar(App::Bar::GenPattern, "pattern: ", "3141592653");
+            }
+            else {
+                startStreamingGen(g.pendingGen, n);
+                g.pendingGen = 0;
+            }
+        }
+        catch (...) { g.message = "Invalid count"; }
+        break;
+    case App::Bar::GenPattern:
+        try {
+            if (g.pendingGen == IDM_GEN_LCG) {
+                uint64_t seed = std::strtoull(text.c_str(), nullptr, 10);
+                doInstantGenLcg(g.pendingGenCount, seed);
+            }
+            else if (g.pendingGen == IDM_GEN_PATTERN) {
+                doInstantGenPattern(g.pendingGenCount, text);
+            }
+        }
+        catch (...) { g.message = "Invalid"; }
+        g.pendingGen = 0;
+        g.pendingGenCount = 0;
+        break;
+    default: break;
     }
     InvalidateRect(g.hwnd, nullptr, FALSE);
 }
@@ -1239,24 +1260,24 @@ static void commitBar() {
 // --------------------------------------------------------------------
 static HMENU buildMenu() {
     HMENU file = CreatePopupMenu();
-    AppendMenuW(file, MF_STRING, IDM_NEW,    L"&New\tCtrl+N");
-    AppendMenuW(file, MF_STRING, IDM_OPEN,   L"&Open...\tCtrl+O");
-    AppendMenuW(file, MF_STRING, IDM_SAVE,   L"&Save\tCtrl+S");
+    AppendMenuW(file, MF_STRING, IDM_NEW, L"&New\tCtrl+N");
+    AppendMenuW(file, MF_STRING, IDM_OPEN, L"&Open...\tCtrl+O");
+    AppendMenuW(file, MF_STRING, IDM_SAVE, L"&Save\tCtrl+S");
     AppendMenuW(file, MF_STRING, IDM_SAVEAS, L"Save &As...\tCtrl+Shift+S");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(file, MF_STRING, IDM_EXIT,   L"E&xit");
+    AppendMenuW(file, MF_STRING, IDM_EXIT, L"E&xit");
 
     HMENU edit = CreatePopupMenu();
-    AppendMenuW(edit, MF_STRING, IDM_UNDO,   L"&Undo\tCtrl+Z");
-    AppendMenuW(edit, MF_STRING, IDM_REDO,   L"&Redo\tCtrl+Y");
+    AppendMenuW(edit, MF_STRING, IDM_UNDO, L"&Undo\tCtrl+Z");
+    AppendMenuW(edit, MF_STRING, IDM_REDO, L"&Redo\tCtrl+Y");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_STRING, IDM_SELALL, L"Select &All\tCtrl+A");
-    AppendMenuW(edit, MF_STRING, IDM_COPY,   L"&Copy\tCtrl+C");
-    AppendMenuW(edit, MF_STRING, IDM_PASTE,  L"&Paste\tCtrl+V");
+    AppendMenuW(edit, MF_STRING, IDM_COPY, L"&Copy\tCtrl+C");
+    AppendMenuW(edit, MF_STRING, IDM_PASTE, L"&Paste\tCtrl+V");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(edit, MF_STRING, IDM_FIND,     L"&Find...\tCtrl+F");
+    AppendMenuW(edit, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");
     AppendMenuW(edit, MF_STRING, IDM_FINDNEXT, L"Find &Next\tF3");
-    AppendMenuW(edit, MF_STRING, IDM_JUMP,     L"&Jump to offset...\tCtrl+G");
+    AppendMenuW(edit, MF_STRING, IDM_JUMP, L"&Jump to offset...\tCtrl+G");
 
     HMENU gen = CreatePopupMenu();
     AppendMenuW(gen, MF_STRING, genId(0), L"First N digits of &pi");
@@ -1269,27 +1290,27 @@ static HMENU buildMenu() {
     AppendMenuW(gen, MF_STRING, genId(7), L"First N digits of Feigenbaum &alpha");
     AppendMenuW(gen, MF_STRING, genId(8), L"First N digits of &zeta(3)");
     AppendMenuW(gen, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(gen, MF_STRING, IDM_GEN_LCG,     L"&Random (LCG)");
+    AppendMenuW(gen, MF_STRING, IDM_GEN_LCG, L"&Random (LCG)");
     AppendMenuW(gen, MF_STRING, IDM_GEN_PATTERN, L"Repeating &pattern");
 
     HMENU codec = CreatePopupMenu();
-    AppendMenuW(codec, MF_STRING, IDM_MODE_AUTO,     L"&Auto");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_PACKED,   L"&Packed");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_RLE,      L"&RLE");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_PATTERN,  L"&Pattern");
+    AppendMenuW(codec, MF_STRING, IDM_MODE_AUTO, L"&Auto");
+    AppendMenuW(codec, MF_STRING, IDM_MODE_PACKED, L"&Packed");
+    AppendMenuW(codec, MF_STRING, IDM_MODE_RLE, L"&RLE");
+    AppendMenuW(codec, MF_STRING, IDM_MODE_PATTERN, L"&Pattern");
     AppendMenuW(codec, MF_STRING, IDM_MODE_CONSTANT, L"&Constant");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_BLOCKED,  L"&Blocked (lazy)");
+    AppendMenuW(codec, MF_STRING, IDM_MODE_BLOCKED, L"&Blocked (lazy)");
 
     HMENU help = CreatePopupMenu();
-    AppendMenuW(help, MF_STRING, IDM_INFO,  L"&Info");
+    AppendMenuW(help, MF_STRING, IDM_INFO, L"&Info");
     AppendMenuW(help, MF_STRING, IDM_ABOUT, L"&About");
 
     HMENU root = CreateMenu();
-    AppendMenuW(root, MF_POPUP, (UINT_PTR)file,  L"&File");
-    AppendMenuW(root, MF_POPUP, (UINT_PTR)edit,  L"&Edit");
-    AppendMenuW(root, MF_POPUP, (UINT_PTR)gen,   L"&Generate");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)file, L"&File");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)edit, L"&Edit");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)gen, L"&Generate");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)codec, L"&Codec");
-    AppendMenuW(root, MF_POPUP, (UINT_PTR)help,  L"&Help");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)help, L"&Help");
     return root;
 }
 
@@ -1297,7 +1318,7 @@ static HMENU buildMenu() {
 //  Movement
 // --------------------------------------------------------------------
 static void moveCursor(int direction, long long amount, bool extend) {
-    long long pos   = (long long)g.cursor;
+    long long pos = (long long)g.cursor;
     long long total = (long long)totalDigits();
     pos += (direction < 0) ? -amount : amount;
     if (pos < 0) pos = 0;
@@ -1334,511 +1355,514 @@ static void moveCursorFileEnd(bool extend) {
 // --------------------------------------------------------------------
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-        case WM_CREATE:
-            g.hwnd = hwnd;
-            createFont();
-            measureFont();
-            SetTimer(hwnd, TIMER_CARET, 530, nullptr);
-            updateScrollbar();
-            return 0;
+    case WM_CREATE:
+        g.hwnd = hwnd;
+        createFont();
+        measureFont();
+        SetTimer(hwnd, TIMER_CARET, 530, nullptr);
+        updateScrollbar();
+        return 0;
 
-        case WM_SIZE:
-            g.clientW = LOWORD(lp);
-            g.clientH = HIWORD(lp);
-            ensureCursorVisible();
+    case WM_SIZE:
+        g.clientW = LOWORD(lp);
+        g.clientH = HIWORD(lp);
+        ensureCursorVisible();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO* mmi = (MINMAXINFO*)lp;
+        mmi->ptMinTrackSize.x = 720;
+        mmi->ptMinTrackSize.y = 480;
+        return 0;
+    }
+
+    case WM_TIMER:
+        if (wp == TIMER_CARET) {
+            g.cursorVisible = !g.cursorVisible;
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
-
-        case WM_GETMINMAXINFO: {
-            MINMAXINFO* mmi = (MINMAXINFO*)lp;
-            mmi->ptMinTrackSize.x = 720;
-            mmi->ptMinTrackSize.y = 480;
-            return 0;
         }
-
-        case WM_TIMER:
-            if (wp == TIMER_CARET) {
-                g.cursorVisible = !g.cursorVisible;
-                InvalidateRect(hwnd, nullptr, FALSE);
-                return 0;
+        if (wp == TIMER_GEN && g.genState == App::GenState::Running && g.gen) {
+            DWORD start = GetTickCount();
+            size_t stable = g.genStable;
+            while (GetTickCount() - start < GEN_SLICE_MS) {
+                stable = g.gen->step(GEN_ITER_PER_CHK);
+                if (g.gen->done()) break;
             }
-            if (wp == TIMER_GEN && g.genState == App::GenState::Running && g.gen) {
-                DWORD start = GetTickCount();
-                size_t stable = g.genStable;
-                while (GetTickCount() - start < GEN_SLICE_MS) {
-                    stable = g.gen->step(GEN_ITER_PER_CHK);
-                    if (g.gen->done()) break;
-                }
-                if (g.gen->done()) stable = g.gen->target();
-                if (stable > g.genTarget) stable = g.genTarget;
-                g.genStable = stable;
+            if (g.gen->done()) stable = g.gen->target();
+            if (stable > g.genTarget) stable = g.genTarget;
+            g.genStable = stable;
 
-                if (stable > 0) {
-                    g.digits = g.gen->digits(stable);
-                    g.cursor = g.digits.size();
-                    g.anchor = g.cursor;
-                    g.cursorVisible = true;
-                    ensureCursorVisible();
-                }
-                InvalidateRect(hwnd, nullptr, FALSE);
-
-                if (g.gen->done()) {
-                    KillTimer(hwnd, TIMER_GEN);
-                    g.digits = g.gen->digits(g.gen->target());
-                    g.cursor = g.digits.size();
-                    g.anchor = g.cursor;
-                    g.dirty = true;
-                    g.lastConstantId = (int)g.gen->constantId();
-                    g.genState = App::GenState::Idle;
-                    g.gen.reset();
-                    ensureCursorVisible();
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                }
-                return 0;
+            if (stable > 0) {
+                g.digits = g.gen->digits(stable);
+                g.cursor = g.digits.size();
+                g.anchor = g.cursor;
+                g.cursorVisible = true;
+                ensureCursorVisible();
             }
-            return 0;
+            InvalidateRect(hwnd, nullptr, FALSE);
 
-        case WM_ERASEBKGND: return 1;
-
-        case WM_SETCURSOR:
-            if (LOWORD(lp) == HTCLIENT && g.panning) {
-                SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
-                return TRUE;
-            }
-            break;
-
-        case WM_PAINT: {
-            PAINTSTRUCT ps;
-            HDC hdc = BeginPaint(hwnd, &ps);
-            RECT rc; GetClientRect(hwnd, &rc);
-            int w = rc.right - rc.left;
-            int h = rc.bottom - rc.top;
-            if (w < 1) w = 1;
-            if (h < 1) h = 1;
-            HDC memDC = CreateCompatibleDC(hdc);
-            HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h);
-            HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, memBmp);
-            paint(memDC, w, h);
-            BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
-            SelectObject(memDC, oldBmp);
-            DeleteObject(memBmp);
-            DeleteDC(memDC);
-            EndPaint(hwnd, &ps);
-            return 0;
-        }
-
-        case WM_MOUSEWHEEL: {
-            int steps = GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * 3;
-            int rows = gridRowsVisible();
-            uint64_t total = totalDigits();
-            int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
-            int maxTop = (std::max)(0, totalLines - rows);
-            int newTop = (int)g.topLine - steps;
-            if (newTop < 0) newTop = 0;
-            if (newTop > maxTop) newTop = maxTop;
-            if ((size_t)newTop != g.topLine) {
-                g.topLine = (size_t)newTop;
-                updateScrollbar();
+            if (g.gen->done()) {
+                KillTimer(hwnd, TIMER_GEN);
+                g.digits = g.gen->digits(g.gen->target());
+                g.cursor = g.digits.size();
+                g.anchor = g.cursor;
+                g.dirty = true;
+                g.lastConstantId = (int)g.gen->constantId();
+                g.genState = App::GenState::Idle;
+                g.gen.reset();
+                ensureCursorVisible();
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
         }
+        return 0;
 
-        case WM_VSCROLL: {
-            int code = LOWORD(wp);
-            int rows = gridRowsVisible();
-            uint64_t total = totalDigits();
-            int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
-            int maxTop = (std::max)(0, totalLines - rows);
-            int newTop = (int)g.topLine;
-            switch (code) {
-                case SB_LINEUP:   newTop -= 1;    break;
-                case SB_LINEDOWN: newTop += 1;    break;
-                case SB_PAGEUP:   newTop -= rows; break;
-                case SB_PAGEDOWN: newTop += rows; break;
-                case SB_TOP:      newTop = 0;     break;
-                case SB_BOTTOM:   newTop = maxTop;break;
-                case SB_THUMBTRACK:
-                case SB_THUMBPOSITION: {
-                    SCROLLINFO si = {}; si.cbSize = sizeof(si); si.fMask = SIF_TRACKPOS;
-                    GetScrollInfo(hwnd, SB_VERT, &si);
-                    newTop = si.nTrackPos;
-                    break;
-                }
-            }
-            if (newTop < 0) newTop = 0;
-            if (newTop > maxTop) newTop = maxTop;
-            if ((size_t)newTop != g.topLine) {
-                g.topLine = (size_t)newTop;
-                updateScrollbar();
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
-            return 0;
-        }
+    case WM_ERASEBKGND: return 1;
 
-        case WM_MBUTTONDOWN:
-            g.panning = true;
-            g.panAnchorY = GET_Y_LPARAM(lp);
-            g.panAnchorTop = g.topLine;
-            SetCapture(hwnd);
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && g.panning) {
             SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
-            return 0;
-        case WM_MBUTTONUP:
-            if (g.panning) { g.panning = false; ReleaseCapture(); InvalidateRect(hwnd, nullptr, FALSE); }
-            return 0;
+            return TRUE;
+        }
+        break;
 
-        case WM_MOUSEMOVE:
-            if (g.panning) {
-                int lines = (GET_Y_LPARAM(lp) - g.panAnchorY) / g.lineH;
-                int rows = gridRowsVisible();
-                uint64_t total = totalDigits();
-                int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
-                int maxTop = (std::max)(0, totalLines - rows);
-                long long newTop = (long long)g.panAnchorTop - lines;
-                if (newTop < 0) newTop = 0;
-                if (newTop > maxTop) newTop = maxTop;
-                if ((size_t)newTop != g.topLine) {
-                    g.topLine = (size_t)newTop;
-                    updateScrollbar();
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                }
-                return 0;
-            }
-            if (g.selecting) {
-                int mx = GET_X_LPARAM(lp), my = GET_Y_LPARAM(lp);
-                int statusH = g.lineH + 4;
-                int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
-                int gridTop = 6;
-                int gridBottom = g.clientH - statusH - barH - 4;
-                if (my < gridTop) my = gridTop;
-                if (my >= gridBottom) my = gridBottom - 1;
-                int r = (my - gridTop) / g.lineH;
-                size_t line = g.topLine + (size_t)r;
-                size_t start = line * DPR;
-                int x = mx - 8;
-                int c = 0;
-                if (x > 0) {
-                    while (c < DPR - 1 && digitX(c + 1) * g.charW <= x) c++;
-                }
-                uint64_t total = totalDigits();
-                uint64_t idx = (uint64_t)start + (uint64_t)c;
-                if (idx > total) idx = total;
-                g.cursor = (size_t)idx;
-                if (my <= gridTop + g.lineH && g.topLine > 0) g.topLine--;
-                int rows = gridRowsVisible();
-                size_t totalLines = (size_t)((total + DPR - 1) / DPR);
-                if (my >= gridBottom - g.lineH && g.topLine + (size_t)rows < totalLines) g.topLine++;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc; GetClientRect(hwnd, &rc);
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+        HDC memDC = CreateCompatibleDC(hdc);
+        HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h);
+        HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, memBmp);
+        paint(memDC, w, h);
+        BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
+        SelectObject(memDC, oldBmp);
+        DeleteObject(memBmp);
+        DeleteDC(memDC);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+
+    case WM_MOUSEWHEEL: {
+        int steps = GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * 3;
+        int rows = gridRowsVisible();
+        uint64_t total = totalDigits();
+        int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
+        int maxTop = (std::max)(0, totalLines - rows);
+        int newTop = (int)g.topLine - steps;
+        if (newTop < 0) newTop = 0;
+        if (newTop > maxTop) newTop = maxTop;
+        if ((size_t)newTop != g.topLine) {
+            g.topLine = (size_t)newTop;
+            updateScrollbar();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+
+    case WM_VSCROLL: {
+        int code = LOWORD(wp);
+        int rows = gridRowsVisible();
+        uint64_t total = totalDigits();
+        int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
+        int maxTop = (std::max)(0, totalLines - rows);
+        int newTop = (int)g.topLine;
+        switch (code) {
+        case SB_LINEUP:   newTop -= 1;    break;
+        case SB_LINEDOWN: newTop += 1;    break;
+        case SB_PAGEUP:   newTop -= rows; break;
+        case SB_PAGEDOWN: newTop += rows; break;
+        case SB_TOP:      newTop = 0;     break;
+        case SB_BOTTOM:   newTop = maxTop;break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: {
+            SCROLLINFO si = {}; si.cbSize = sizeof(si); si.fMask = SIF_TRACKPOS;
+            GetScrollInfo(hwnd, SB_VERT, &si);
+            newTop = si.nTrackPos;
+            break;
+        }
+        }
+        if (newTop < 0) newTop = 0;
+        if (newTop > maxTop) newTop = maxTop;
+        if ((size_t)newTop != g.topLine) {
+            g.topLine = (size_t)newTop;
+            updateScrollbar();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+
+    case WM_MBUTTONDOWN:
+        g.panning = true;
+        g.panAnchorY = GET_Y_LPARAM(lp);
+        g.panAnchorTop = g.topLine;
+        SetCapture(hwnd);
+        SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
+        return 0;
+    case WM_MBUTTONUP:
+        if (g.panning) { g.panning = false; ReleaseCapture(); InvalidateRect(hwnd, nullptr, FALSE); }
+        return 0;
+
+    case WM_MOUSEMOVE:
+        if (g.panning) {
+            int lines = (GET_Y_LPARAM(lp) - g.panAnchorY) / g.lineH;
+            int rows = gridRowsVisible();
+            uint64_t total = totalDigits();
+            int totalLines = total == 0 ? 1 : int((total + DPR - 1) / DPR);
+            int maxTop = (std::max)(0, totalLines - rows);
+            long long newTop = (long long)g.panAnchorTop - lines;
+            if (newTop < 0) newTop = 0;
+            if (newTop > maxTop) newTop = maxTop;
+            if ((size_t)newTop != g.topLine) {
+                g.topLine = (size_t)newTop;
                 updateScrollbar();
                 InvalidateRect(hwnd, nullptr, FALSE);
-                return 0;
             }
             return 0;
-
-        case WM_CAPTURECHANGED:
-            if (g.panning) { g.panning = false; InvalidateRect(hwnd, nullptr, FALSE); }
-            return 0;
-
-        case WM_LBUTTONDOWN: {
-            if (g.genState == App::GenState::Running) return 0;
-            int mx = GET_X_LPARAM(lp);
-            int my = GET_Y_LPARAM(lp);
+        }
+        if (g.selecting) {
+            int mx = GET_X_LPARAM(lp), my = GET_Y_LPARAM(lp);
             int statusH = g.lineH + 4;
             int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
             int gridTop = 6;
             int gridBottom = g.clientH - statusH - barH - 4;
-            if (my < gridTop || my >= gridBottom) return 0;
+            if (my < gridTop) my = gridTop;
+            if (my >= gridBottom) my = gridBottom - 1;
             int r = (my - gridTop) / g.lineH;
             size_t line = g.topLine + (size_t)r;
             size_t start = line * DPR;
             int x = mx - 8;
-            uint64_t total = totalDigits();
-            size_t idx;
-            if (x < 0) idx = (size_t)(std::min)((uint64_t)start, total);
-            else {
-                int c = 0;
+            int c = 0;
+            if (x > 0) {
                 while (c < DPR - 1 && digitX(c + 1) * g.charW <= x) c++;
-                uint64_t v = (uint64_t)start + (uint64_t)c;
-                idx = (size_t)(std::min)(v, total);
             }
-            bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-            g.cursor = idx;
-            if (!shift) g.anchor = idx;
-            g.selecting = true;
-            g.cursorVisible = true;
-            SetCapture(hwnd);
-            ensureCursorVisible();
+            uint64_t total = totalDigits();
+            uint64_t idx = (uint64_t)start + (uint64_t)c;
+            if (idx > total) idx = total;
+            g.cursor = (size_t)idx;
+            if (my <= gridTop + g.lineH && g.topLine > 0) g.topLine--;
+            int rows = gridRowsVisible();
+            size_t totalLines = (size_t)((total + DPR - 1) / DPR);
+            if (my >= gridBottom - g.lineH && g.topLine + (size_t)rows < totalLines) g.topLine++;
+            updateScrollbar();
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
-        case WM_LBUTTONUP:
-            if (g.selecting) {
-                g.selecting = false;
-                ReleaseCapture();
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
-            return 0;
+        return 0;
 
-        case WM_KEYDOWN: {
-            if (g.bar != App::Bar::None) {
-                if (wp == VK_ESCAPE) { hideBar(); return 0; }
-                if (wp == VK_RETURN) { commitBar(); return 0; }
-                if (wp == VK_BACK) {
-                    if (!g.barText.empty()) g.barText.pop_back();
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                    return 0;
-                }
-                return 0;
-            }
+    case WM_CAPTURECHANGED:
+        if (g.panning) { g.panning = false; InvalidateRect(hwnd, nullptr, FALSE); }
+        return 0;
 
-            if (g.genState == App::GenState::Running) {
-                if (wp == VK_ESCAPE) {
-                    KillTimer(hwnd, TIMER_GEN);
-                    g.genState = App::GenState::Idle;
-                    g.gen.reset();
-                    g.genStable = 0; g.genTarget = 0; g.pendingGen = 0;
-                    g.message = "Generation cancelled";
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                }
-                return 0;
-            }
-
-            g.cursorVisible = true;
-            bool ctrl  = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-            bool shift = (GetKeyState(VK_SHIFT)   & 0x8000) != 0;
-
-            if (ctrl) {
-                switch (wp) {
-                    case 'Z': doUndo(); return 0;
-                    case 'Y': doRedo(); return 0;
-                    case 'A': doSelectAll(); return 0;
-                    case 'C': doCopy(); return 0;
-                    case 'V': doPaste(); return 0;
-                    case 'N': PostMessageW(hwnd, WM_COMMAND, IDM_NEW, 0); return 0;
-                    case 'O': PostMessageW(hwnd, WM_COMMAND, IDM_OPEN, 0); return 0;
-                    case 'S':
-                        PostMessageW(hwnd, WM_COMMAND, shift ? IDM_SAVEAS : IDM_SAVE, 0);
-                        return 0;
-                    case 'F': PostMessageW(hwnd, WM_COMMAND, IDM_FIND, 0); return 0;
-                    case 'G': PostMessageW(hwnd, WM_COMMAND, IDM_JUMP, 0); return 0;
-                    case VK_HOME: moveCursorFileStart(shift); ensureCursorVisible(); InvalidateRect(hwnd, nullptr, FALSE); return 0;
-                    case VK_END:  moveCursorFileEnd(shift);   ensureCursorVisible(); InvalidateRect(hwnd, nullptr, FALSE); return 0;
-                }
-            }
-
-            if (wp == VK_F3) { findNextFrom(g.cursor + 1); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
-
-            switch (wp) {
-                case VK_LEFT:  moveCursor(-1, 1, shift); break;
-                case VK_RIGHT: moveCursor(+1, 1, shift); break;
-                case VK_UP:    moveCursor(-1, DPR, shift); break;
-                case VK_DOWN:  moveCursor(+1, DPR, shift); break;
-                case VK_HOME:  moveCursorLineStart(shift); break;
-                case VK_END:   moveCursorLineEnd(shift); break;
-                case VK_PRIOR: moveCursor(-1, (long long)DPR * 20, shift); break;
-                case VK_NEXT:  moveCursor(+1, (long long)DPR * 20, shift); break;
-                case VK_BACK:
-                    if (hasSelection() || g.cursor > 0) {
-                        ensureEditable();
-                        beginEdit(true);
-                        if (hasSelection()) {
-                            size_t lo, hi; selRange(lo, hi);
-                            g.digits.erase(lo, hi - lo);
-                            g.cursor = lo; g.anchor = lo;
-                        } else {
-                            g.digits.erase(g.digits.begin() + (ptrdiff_t)(g.cursor - 1));
-                            g.cursor--; g.anchor = g.cursor;
-                        }
-                        g.dirty = true;
-                    }
-                    break;
-                case VK_DELETE:
-                    if (hasSelection() || (uint64_t)g.cursor < totalDigits()) {
-                        ensureEditable();
-                        beginEdit(true);
-                        if (hasSelection()) {
-                            size_t lo, hi; selRange(lo, hi);
-                            g.digits.erase(lo, hi - lo);
-                            g.cursor = lo; g.anchor = lo;
-                        } else {
-                            g.digits.erase(g.digits.begin() + (ptrdiff_t)g.cursor);
-                        }
-                        g.dirty = true;
-                    }
-                    break;
-                case VK_INSERT:
-                    g.insert = !g.insert;
-                    g.message = g.insert ? "Insert mode" : "Overwrite mode";
-                    break;
-                default: break;
-            }
-            ensureCursorVisible();
-            InvalidateRect(hwnd, nullptr, FALSE);
-            return 0;
+    case WM_LBUTTONDOWN: {
+        if (g.genState == App::GenState::Running) return 0;
+        int mx = GET_X_LPARAM(lp);
+        int my = GET_Y_LPARAM(lp);
+        int statusH = g.lineH + 4;
+        int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
+        int gridTop = 6;
+        int gridBottom = g.clientH - statusH - barH - 4;
+        if (my < gridTop || my >= gridBottom) return 0;
+        int r = (my - gridTop) / g.lineH;
+        size_t line = g.topLine + (size_t)r;
+        size_t start = line * DPR;
+        int x = mx - 8;
+        uint64_t total = totalDigits();
+        size_t idx;
+        if (x < 0) idx = (size_t)(std::min)((uint64_t)start, total);
+        else {
+            int c = 0;
+            while (c < DPR - 1 && digitX(c + 1) * g.charW <= x) c++;
+            uint64_t v = (uint64_t)start + (uint64_t)c;
+            idx = (size_t)(std::min)(v, total);
         }
-
-        case WM_CHAR: {
-            if (g.bar != App::Bar::None) {
-                if (wp >= 32 && wp < 127) {
-                    g.barText += (char)wp;
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                }
-                return 0;
-            }
-            if (g.genState == App::GenState::Running) return 0;
-            char ch = 0;
-            if (wp >= '0' && wp <= '9') ch = (char)wp;
-            else if (wp == '.')         ch = '.';
-            if (!ch) return 0;
-
-            if (totalDigits() >= MAX_BUFFER) {
-                g.message = "Buffer size limit reached";
-                return 0;
-            }
-            ensureEditable();
-            beginEdit(true);
-            if (hasSelection()) {
-                size_t lo, hi; selRange(lo, hi);
-                g.digits.erase(lo, hi - lo);
-                g.cursor = lo;
-                g.anchor = lo;
-            }
-            if (g.insert) {
-                g.digits.insert(g.digits.begin() + (ptrdiff_t)g.cursor, ch);
-                g.cursor++;
-            } else {
-                if (g.cursor < g.digits.size()) g.digits[g.cursor] = ch;
-                else g.digits.push_back(ch);
-                g.cursor++;
-            }
-            if (g.cursor > g.digits.size()) g.cursor = g.digits.size();
-            g.anchor = g.cursor;
-            g.dirty = true;
-            g.cursorVisible = true;
-            ensureCursorVisible();
+        bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        g.cursor = idx;
+        if (!shift) g.anchor = idx;
+        g.selecting = true;
+        g.cursorVisible = true;
+        SetCapture(hwnd);
+        ensureCursorVisible();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONUP:
+        if (g.selecting) {
+            g.selecting = false;
+            ReleaseCapture();
             InvalidateRect(hwnd, nullptr, FALSE);
-            return 0;
         }
+        return 0;
 
-        case WM_COMMAND: {
-            int id = LOWORD(wp);
-            if (g.genState == App::GenState::Running) {
-                if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                return 0;
-            }
-
-            if (id >= IDM_GEN_BASE && id < IDM_GEN_BASE + 9) {
-                g.pendingGen = id - IDM_GEN_BASE;
-                g.pendingGenCount = 0;
-                showBar(App::Bar::GenCount, "Count: ", "100000");
+    case WM_KEYDOWN: {
+        if (g.bar != App::Bar::None) {
+            if (wp == VK_ESCAPE) { hideBar(); return 0; }
+            if (wp == VK_RETURN) { commitBar(); return 0; }
+            if (wp == VK_BACK) {
+                if (!g.barText.empty()) g.barText.pop_back();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
-            if (id == IDM_GEN_LCG) {
-                g.pendingGen = IDM_GEN_LCG;
-                showBar(App::Bar::GenCount, "Count: ", "100000");
-                return 0;
-            }
-            if (id == IDM_GEN_PATTERN) {
-                g.pendingGen = IDM_GEN_PATTERN;
-                showBar(App::Bar::GenCount, "Count: ", "100000");
-                return 0;
-            }
-
-            switch (id) {
-                case IDM_NEW:  doNew(); break;
-                case IDM_OPEN: doOpen(); break;
-                case IDM_SAVE:
-                    if (g.lazyMode) ensureEditable();
-                    if (g.path.empty()) doSaveAs(); else doSaveTo(g.path);
-                    break;
-                case IDM_SAVEAS:
-                    if (g.lazyMode) ensureEditable();
-                    doSaveAs();
-                    break;
-                case IDM_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
-                case IDM_UNDO: doUndo(); break;
-                case IDM_REDO: doRedo(); break;
-                case IDM_SELALL: doSelectAll(); break;
-                case IDM_COPY: doCopy(); break;
-                case IDM_PASTE: doPaste(); break;
-                case IDM_FIND:     showBar(App::Bar::Find, "Find: ", g.lastFind); break;
-                case IDM_FINDNEXT: findNextFrom(g.cursor + 1); break;
-                case IDM_JUMP:     showBar(App::Bar::Jump, "Jump to offset: "); break;
-                case IDM_INFO: {
-                    char buf[640];
-                    std::snprintf(buf, sizeof buf,
-                        "lazy=%s\ncodec=%s\ntotal chars=%llu\neffective=%.2f\n"
-                        "payload=%zu B\nmode=%s\ncursor=%zu\nconstant-id=%d\ncache=%zu/%u\nstate=%s",
-                        g.lazyMode ? "yes" : "no", dx::kindName(g.file.kind),
-                        (unsigned long long)totalDigits(),
-                        dx::effectiveDigitCount(g.digits),
-                        g.file.payload.size(), g.mode.c_str(),
-                        g.cursor, g.lastConstantId,
-                        g.lazyMode ? g.blockReader.cachedBlockCount() : (size_t)0,
-                        g.lazyMode ? g.blockReader.blockCount() : 0u,
-                        g.dirty ? "modified" : "saved");
-                    MessageBoxA(hwnd, buf, "DX Studio - Info", MB_OK | MB_ICONINFORMATION);
-                    break;
-                }
-                case IDM_ABOUT:
-                    MessageBoxW(hwnd,
-                        L"DX Studio — DXFS editor\n\n"
-                        L"Notepad-style editing with selection, undo, and\n"
-                        L"streaming generation of 9 mathematical constants.\n\n"
-                        L"Dots count as half a digit in the density statistic.\n\n"
-                        L"Ctrl+Z/Y undo/redo   Ctrl+A select all\n"
-                        L"Ctrl+C/V copy/paste  Ctrl+F F3 find\n"
-                        L"Ctrl+G jump          Ctrl+Home/End file ends\n"
-                        L"Ins insert/overwrite  Middle-drag scroll",
-                        L"About DX Studio", MB_OK | MB_ICONINFORMATION);
-                    break;
-                case IDM_MODE_AUTO:     g.mode = "auto";     g.message = "mode=auto";     break;
-                case IDM_MODE_PACKED:   g.mode = "packed";   g.message = "mode=packed";   break;
-                case IDM_MODE_RLE:      g.mode = "rle";      g.message = "mode=rle";      break;
-                case IDM_MODE_PATTERN:  g.mode = "pattern";  g.message = "mode=pattern";  break;
-                case IDM_MODE_CONSTANT: g.mode = "constant"; g.message = "mode=constant"; break;
-                case IDM_MODE_BLOCKED:  g.mode = "blocked";  g.message = "mode=blocked";  break;
-            }
-            InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
 
-        case WM_CLOSE:
-            if (g.genState == App::GenState::Running) {
-                if (MessageBoxW(hwnd, L"A generation is running. Cancel and quit?",
-                                L"DX Studio", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
+        if (g.genState == App::GenState::Running) {
+            if (wp == VK_ESCAPE) {
                 KillTimer(hwnd, TIMER_GEN);
                 g.genState = App::GenState::Idle;
                 g.gen.reset();
+                g.genStable = 0; g.genTarget = 0; g.pendingGen = 0;
+                g.message = "Generation cancelled";
+                InvalidateRect(hwnd, nullptr, FALSE);
             }
-            if (g.dirty) {
-                if (MessageBoxW(hwnd, L"Unsaved changes. Quit anyway?",
-                                L"DX Studio", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
-            }
-            DestroyWindow(hwnd);
             return 0;
+        }
 
-        case WM_DESTROY:
-            KillTimer(hwnd, TIMER_CARET);
-            KillTimer(hwnd, TIMER_GEN);
-            if (g.hFont) DeleteObject(g.hFont);
-            PostQuitMessage(0);
+        g.cursorVisible = true;
+        bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+
+        if (ctrl) {
+            switch (wp) {
+            case 'Z': doUndo(); return 0;
+            case 'Y': doRedo(); return 0;
+            case 'A': doSelectAll(); return 0;
+            case 'C': doCopy(); return 0;
+            case 'V': doPaste(); return 0;
+            case 'N': PostMessageW(hwnd, WM_COMMAND, IDM_NEW, 0); return 0;
+            case 'O': PostMessageW(hwnd, WM_COMMAND, IDM_OPEN, 0); return 0;
+            case 'S':
+                PostMessageW(hwnd, WM_COMMAND, shift ? IDM_SAVEAS : IDM_SAVE, 0);
+                return 0;
+            case 'F': PostMessageW(hwnd, WM_COMMAND, IDM_FIND, 0); return 0;
+            case 'G': PostMessageW(hwnd, WM_COMMAND, IDM_JUMP, 0); return 0;
+            case VK_HOME: moveCursorFileStart(shift); ensureCursorVisible(); InvalidateRect(hwnd, nullptr, FALSE); return 0;
+            case VK_END:  moveCursorFileEnd(shift);   ensureCursorVisible(); InvalidateRect(hwnd, nullptr, FALSE); return 0;
+            }
+        }
+
+        if (wp == VK_F3) { findNextFrom(g.cursor + 1); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+
+        switch (wp) {
+        case VK_LEFT:  moveCursor(-1, 1, shift); break;
+        case VK_RIGHT: moveCursor(+1, 1, shift); break;
+        case VK_UP:    moveCursor(-1, DPR, shift); break;
+        case VK_DOWN:  moveCursor(+1, DPR, shift); break;
+        case VK_HOME:  moveCursorLineStart(shift); break;
+        case VK_END:   moveCursorLineEnd(shift); break;
+        case VK_PRIOR: moveCursor(-1, (long long)DPR * 20, shift); break;
+        case VK_NEXT:  moveCursor(+1, (long long)DPR * 20, shift); break;
+        case VK_BACK:
+            if (hasSelection() || g.cursor > 0) {
+                ensureEditable();
+                beginEdit(true);
+                if (hasSelection()) {
+                    size_t lo, hi; selRange(lo, hi);
+                    g.digits.erase(lo, hi - lo);
+                    g.cursor = lo; g.anchor = lo;
+                }
+                else {
+                    g.digits.erase(g.digits.begin() + (ptrdiff_t)(g.cursor - 1));
+                    g.cursor--; g.anchor = g.cursor;
+                }
+                g.dirty = true;
+            }
+            break;
+        case VK_DELETE:
+            if (hasSelection() || (uint64_t)g.cursor < totalDigits()) {
+                ensureEditable();
+                beginEdit(true);
+                if (hasSelection()) {
+                    size_t lo, hi; selRange(lo, hi);
+                    g.digits.erase(lo, hi - lo);
+                    g.cursor = lo; g.anchor = lo;
+                }
+                else {
+                    g.digits.erase(g.digits.begin() + (ptrdiff_t)g.cursor);
+                }
+                g.dirty = true;
+            }
+            break;
+        case VK_INSERT:
+            g.insert = !g.insert;
+            g.message = g.insert ? "Insert mode" : "Overwrite mode";
+            break;
+        default: break;
+        }
+        ensureCursorVisible();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+
+    case WM_CHAR: {
+        if (g.bar != App::Bar::None) {
+            if (wp >= 32 && wp < 127) {
+                g.barText += (char)wp;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             return 0;
+        }
+        if (g.genState == App::GenState::Running) return 0;
+        char ch = 0;
+        if (wp >= '0' && wp <= '9') ch = (char)wp;
+        else if (wp == '.')         ch = '.';
+        if (!ch) return 0;
+
+        if (totalDigits() >= MAX_BUFFER) {
+            g.message = "Buffer size limit reached";
+            return 0;
+        }
+        ensureEditable();
+        beginEdit(true);
+        if (hasSelection()) {
+            size_t lo, hi; selRange(lo, hi);
+            g.digits.erase(lo, hi - lo);
+            g.cursor = lo;
+            g.anchor = lo;
+        }
+        if (g.insert) {
+            g.digits.insert(g.digits.begin() + (ptrdiff_t)g.cursor, ch);
+            g.cursor++;
+        }
+        else {
+            if (g.cursor < g.digits.size()) g.digits[g.cursor] = ch;
+            else g.digits.push_back(ch);
+            g.cursor++;
+        }
+        if (g.cursor > g.digits.size()) g.cursor = g.digits.size();
+        g.anchor = g.cursor;
+        g.dirty = true;
+        g.cursorVisible = true;
+        ensureCursorVisible();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+
+    case WM_COMMAND: {
+        int id = LOWORD(wp);
+        if (g.genState == App::GenState::Running) {
+            if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        }
+
+        if (id >= IDM_GEN_BASE && id < IDM_GEN_BASE + 9) {
+            g.pendingGen = id - IDM_GEN_BASE;
+            g.pendingGenCount = 0;
+            showBar(App::Bar::GenCount, "Count: ", "100000");
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (id == IDM_GEN_LCG) {
+            g.pendingGen = IDM_GEN_LCG;
+            showBar(App::Bar::GenCount, "Count: ", "100000");
+            return 0;
+        }
+        if (id == IDM_GEN_PATTERN) {
+            g.pendingGen = IDM_GEN_PATTERN;
+            showBar(App::Bar::GenCount, "Count: ", "100000");
+            return 0;
+        }
+
+        switch (id) {
+        case IDM_NEW:  doNew(); break;
+        case IDM_OPEN: doOpen(); break;
+        case IDM_SAVE:
+            if (g.lazyMode) ensureEditable();
+            if (g.path.empty()) doSaveAs(); else doSaveTo(g.path);
+            break;
+        case IDM_SAVEAS:
+            if (g.lazyMode) ensureEditable();
+            doSaveAs();
+            break;
+        case IDM_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
+        case IDM_UNDO: doUndo(); break;
+        case IDM_REDO: doRedo(); break;
+        case IDM_SELALL: doSelectAll(); break;
+        case IDM_COPY: doCopy(); break;
+        case IDM_PASTE: doPaste(); break;
+        case IDM_FIND:     showBar(App::Bar::Find, "Find: ", g.lastFind); break;
+        case IDM_FINDNEXT: findNextFrom(g.cursor + 1); break;
+        case IDM_JUMP:     showBar(App::Bar::Jump, "Jump to offset: "); break;
+        case IDM_INFO: {
+            char buf[640];
+            std::snprintf(buf, sizeof buf,
+                "lazy=%s\ncodec=%s\ntotal chars=%llu\neffective=%.2f\n"
+                "payload=%zu B\nmode=%s\ncursor=%zu\nconstant-id=%d\ncache=%zu/%u\nstate=%s",
+                g.lazyMode ? "yes" : "no", dx::kindName(g.file.kind),
+                (unsigned long long)totalDigits(),
+                dx::effectiveDigitCount(g.digits),
+                g.file.payload.size(), g.mode.c_str(),
+                g.cursor, g.lastConstantId,
+                g.lazyMode ? g.blockReader.cachedBlockCount() : (size_t)0,
+                g.lazyMode ? g.blockReader.blockCount() : 0u,
+                g.dirty ? "modified" : "saved");
+            MessageBoxA(hwnd, buf, "DX Studio - Info", MB_OK | MB_ICONINFORMATION);
+            break;
+        }
+        case IDM_ABOUT:
+            MessageBoxW(hwnd,
+                L"DX Studio — DXFS editor\n\n"
+                L"Notepad-style editing with selection, undo, and\n"
+                L"streaming generation of 9 mathematical constants.\n\n"
+                L"Dots count as half a digit in the density statistic.\n\n"
+                L"Ctrl+Z/Y undo/redo   Ctrl+A select all\n"
+                L"Ctrl+C/V copy/paste  Ctrl+F F3 find\n"
+                L"Ctrl+G jump          Ctrl+Home/End file ends\n"
+                L"Ins insert/overwrite  Middle-drag scroll",
+                L"About DX Studio", MB_OK | MB_ICONINFORMATION);
+            break;
+        case IDM_MODE_AUTO:     g.mode = "auto";     g.message = "mode=auto";     break;
+        case IDM_MODE_PACKED:   g.mode = "packed";   g.message = "mode=packed";   break;
+        case IDM_MODE_RLE:      g.mode = "rle";      g.message = "mode=rle";      break;
+        case IDM_MODE_PATTERN:  g.mode = "pattern";  g.message = "mode=pattern";  break;
+        case IDM_MODE_CONSTANT: g.mode = "constant"; g.message = "mode=constant"; break;
+        case IDM_MODE_BLOCKED:  g.mode = "blocked";  g.message = "mode=blocked";  break;
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+
+    case WM_CLOSE:
+        if (g.genState == App::GenState::Running) {
+            if (MessageBoxW(hwnd, L"A generation is running. Cancel and quit?",
+                L"DX Studio", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
+            KillTimer(hwnd, TIMER_GEN);
+            g.genState = App::GenState::Idle;
+            g.gen.reset();
+        }
+        if (g.dirty) {
+            if (MessageBoxW(hwnd, L"Unsaved changes. Quit anyway?",
+                L"DX Studio", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
+        }
+        DestroyWindow(hwnd);
+        return 0;
+
+    case WM_DESTROY:
+        KillTimer(hwnd, TIMER_CARET);
+        KillTimer(hwnd, TIMER_GEN);
+        if (g.hFont) DeleteObject(g.hFont);
+        PostQuitMessage(0);
+        return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     WNDCLASSEXW wc = {};
-    wc.cbSize        = sizeof(wc);
-    wc.style         = CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc   = WndProc;
-    wc.hInstance     = hInst;
-    wc.hCursor       = LoadCursor(nullptr, IDC_IBEAM);
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursor(nullptr, IDC_IBEAM);
     wc.hbrBackground = nullptr;
     wc.lpszClassName = APP_CLASS;
-    wc.hIcon         = LoadIcon(nullptr, IDI_APPLICATION);
-    wc.hIconSm       = LoadIcon(nullptr, IDI_APPLICATION);
+    wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    wc.hIconSm = LoadIcon(nullptr, IDI_APPLICATION);
     RegisterClassExW(&wc);
 
     HMENU menu = buildMenu();
