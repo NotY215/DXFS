@@ -37,7 +37,7 @@ static void usage() {
     std::puts(
         "dxtool — DX digit container utility\n"
         "\n"
-        "  dxtool pack   <in.txt> <out.dx> [--mode auto|packed|rle|pattern|constant]\n"
+        "  dxtool pack   <in.txt> <out.dx> [--mode auto|packed|rle|pattern|lz|constant]\n"
         "  dxtool unpack <in.dx>  <out.txt>\n"
         "  dxtool info   <in.dx>\n"
         "  dxtool check  <in.dx>\n"
@@ -49,6 +49,7 @@ static void usage() {
         "  gen arg:    lcg      -> seed (uint64, default 42)\n"
         "              pattern  -> digit string (default 3141592653)\n"
         "\n"
+        "  LZ mode stores repeated sequences as backward position references.\n"
         "  Digit streams may include one '.' which encodes as half a digit.\n"
         "  Spaces, commas and underscores in input are ignored.\n");
 }
