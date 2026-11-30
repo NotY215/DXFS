@@ -763,7 +763,7 @@ static void doOpen() {
         return;
     }
 
-    if (parsed->kind == dx::Kind::Constant && !parsed->payload.empty() &&
+    if (parsed->kind == dx::Kind::Constant && parsed->count > 0 && !parsed->payload.empty() &&
         (parsed->payload[0] == 0 || parsed->payload[0] == 1)) {
         const int genId = parsed->payload[0] == 0 ? IDM_GEN_PI : IDM_GEN_E;
         g.file = *parsed;
@@ -1358,6 +1358,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     KillTimer(hwnd, TIMER_GEN);
                     g.genState = App::GenState::Idle;
                     g.gen.reset();
+                    g.openingConstant = false;
+                    g.showDecimalPoint = false;
+                    updateDecimalMenu();
                     g.genStable = 0;
                     g.genTarget = 0;
                     g.pendingGen = 0;
