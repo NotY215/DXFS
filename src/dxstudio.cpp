@@ -28,6 +28,9 @@
 #include <thread>
 #include <stdexcept>
 #include <utility>
+#include <random>
+#include <sstream>
+#include <iomanip>
 
 #include "dx/format.hpp"
 #include "dx/bigint.hpp"
@@ -53,9 +56,7 @@ enum {
     IDM_FIND, IDM_FINDNEXT, IDM_JUMP,
     IDM_GEN_BASE,  // 9 entries: base .. base+8
     IDM_GEN_LCG = 1010, IDM_GEN_PATTERN = 1011,
-    IDM_INFO, IDM_ABOUT,
-    IDM_MODE_AUTO, IDM_MODE_PACKED, IDM_MODE_RLE,
-    IDM_MODE_PATTERN, IDM_MODE_CONSTANT, IDM_MODE_BLOCKED
+    IDM_INFO, IDM_ABOUT, IDM_BENCHMARK
 };
 
 static int genId(int k) { return IDM_GEN_BASE + k; }
@@ -403,7 +404,7 @@ struct App {
     std::string path;
     dx::File    file;
     std::string digits;
-    std::string mode = "auto";
+    std::string mode = "packed";
 
     dx::BlockReader blockReader;
     bool lazyMode = false;
@@ -917,37 +918,11 @@ static void doNew() {
 
 static bool doSaveTo(const std::string& p) {
     try {
-        std::vector<uint8_t> bytes;
-        if (g.mode == "auto" && g.lastConstantId >= 0) {
-            dx::File f;
-            f.kind = dx::Kind::Constant;
-            f.count = g.digits.size();
-            f.payload.push_back((uint8_t)g.lastConstantId);
-            const size_t decimalAt = g.digits.find('.');
-            if (decimalAt != std::string::npos) f.payload.push_back((uint8_t)decimalAt);
-            g.file = f;
-            bytes = dx::serialize(f);
-        }
-        else if (g.mode == "blocked") {
-            dx::BlockWriter bw;
-            bw.append(g.digits);
-            bytes = bw.finish();
-            g.file = {};
-            g.file.kind = dx::Kind::Blocked;
-            g.file.count = g.digits.size();
-        }
-        else if (g.mode == "auto" && g.digits.size() >= 1000000) {
-            dx::BlockWriter bw;
-            bw.append(g.digits);
-            bytes = bw.finish();
-            g.file = {};
-            g.file.kind = dx::Kind::Blocked;
-            g.file.count = g.digits.size();
-        }
-        else {
-            g.file = dx::encode(g.digits, g.mode);
-            bytes = dx::serialize(g.file);
-        }
+        // DX Studio now writes one native representation: Packed.
+        // Generator features remain available, but generated values are materialized
+        // and stored as actual character data rather than generator descriptors.
+        g.file = dx::encode(g.digits, "packed");
+        const std::vector<uint8_t> bytes = dx::serialize(g.file);
 
         FILE* f = fopen(p.c_str(), "wb");
         if (!f) { g.message = "Cannot write " + p; return false; }
@@ -959,13 +934,10 @@ static bool doSaveTo(const std::string& p) {
         }
         g.path = p;
         g.dirty = false;
-
-        double eff = dx::effectiveDigitCount(g.digits);
         char buf[256];
         std::snprintf(buf, sizeof buf,
-            "Saved %zu chars (eff=%.1f) as %s -> %zu bytes (%.4f bits/digit)",
-            g.digits.size(), eff, dx::kindName(g.file.kind), bytes.size(),
-            eff > 0 ? bytes.size() * 8.0 / eff : 0.0);
+            "Saved %zu characters as native DX Packed -> %zu bytes",
+            g.digits.size(), bytes.size());
         g.message = buf;
         refreshTitle();
         return true;
@@ -973,6 +945,150 @@ static bool doSaveTo(const std::string& p) {
     catch (const std::exception& e) {
         g.message = std::string("Save error: ") + e.what();
         return false;
+    }
+}
+
+static void showBenchmarkReport(const std::string& report) {
+    HWND w = CreateWindowExW(WS_EX_APPWINDOW, L"EDIT", L"DXFS Benchmark Report",
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE | ES_MULTILINE | ES_READONLY |
+        WS_VSCROLL | WS_HSCROLL | ES_AUTOVSCROLL | ES_AUTOHSCROLL,
+        CW_USEDEFAULT, CW_USEDEFAULT, 900, 720, g.hwnd, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    if (!w) {
+        MessageBoxW(g.hwnd, L"Could not create the benchmark report window.",
+            L"DXFS Benchmark", MB_OK | MB_ICONERROR);
+        return;
+    }
+    SetWindowTextW(w, L"DXFS Benchmark Report");
+    SetWindowTextA(w, report.c_str());
+    SendMessageW(w, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
+    ShowWindow(w, SW_SHOW);
+    UpdateWindow(w);
+}
+
+static void runBenchmark() {
+    try {
+        constexpr size_t SAMPLE_COUNT = 100000;
+        char temp[MAX_PATH] = {};
+        DWORD n = GetTempPathA(MAX_PATH, temp);
+        if (!n || n >= MAX_PATH) throw std::runtime_error("Cannot locate %TEMP%");
+        std::string folder = std::string(temp) + "DXFS_Benchmark";
+        CreateDirectoryA(folder.c_str(), nullptr);
+        const std::string txtPath = folder + "\\random_sample.txt";
+        const std::string dxPath = folder + "\\random_sample.dx";
+        const std::string reportPath = folder + "\\benchmark_report.txt";
+
+        std::random_device rd;
+        const uint64_t seed = (uint64_t(rd()) << 32) ^ uint64_t(rd());
+        std::mt19937_64 rng(seed);
+        std::uniform_int_distribution<int> dist(32, 126);
+        std::string sample;
+        sample.reserve(SAMPLE_COUNT);
+        for (size_t i = 0; i < SAMPLE_COUNT; ++i)
+            sample.push_back(static_cast<char>(dist(rng)));
+
+        std::array<uint64_t, 128> frequency{};
+        uint64_t upper = 0, lower = 0, digits = 0, spaces = 0, symbols = 0;
+        for (unsigned char ch : sample) {
+            ++frequency[ch];
+            if (ch >= 'A' && ch <= 'Z') ++upper;
+            else if (ch >= 'a' && ch <= 'z') ++lower;
+            else if (ch >= '0' && ch <= '9') ++digits;
+            else if (ch == ' ') ++spaces;
+            else ++symbols;
+        }
+
+        dx::File encoded = dx::encode(sample, "packed");
+        std::vector<uint8_t> dxBytes = dx::serialize(encoded);
+        auto decodedFile = dx::deserialize(dxBytes);
+        if (!decodedFile) throw std::runtime_error("DX benchmark file failed validation");
+        const std::string restored = dx::materialize(*decodedFile);
+        const bool exact = restored == sample;
+
+        {
+            std::ofstream out(txtPath, std::ios::binary);
+            if (!out || !out.write(sample.data(), (std::streamsize)sample.size()))
+                throw std::runtime_error("Could not write benchmark TXT file");
+        }
+        {
+            std::ofstream out(dxPath, std::ios::binary);
+            if (!out || !out.write(reinterpret_cast<const char*>(dxBytes.data()),
+                                   (std::streamsize)dxBytes.size()))
+                throw std::runtime_error("Could not write benchmark DX file");
+        }
+        const uint64_t txtSize = (uint64_t)sample.size();
+        const uint64_t dxSize = (uint64_t)dxBytes.size();
+        const int64_t saved = (int64_t)txtSize - (int64_t)dxSize;
+        const double savedPct = txtSize ? (double(saved) * 100.0 / double(txtSize)) : 0.0;
+
+        std::ostringstream out;
+        out << "DXFS NATIVE CHARACTER STORAGE BENCHMARK\r\n"
+            << "==========================================\r\n\r\n"
+            << "Generated sample: " << SAMPLE_COUNT << " printable ASCII characters\r\n"
+            << "Random seed: " << seed << "\r\n"
+            << "Alphabet: ASCII 32..126 (95 possible characters)\r\n"
+            << "DX method: Packed, 7-bit ASCII payload\r\n"
+            << "Round-trip: " << (exact ? "PASS - every byte reconstructed exactly" : "FAIL") << "\r\n\r\n"
+            << "FILE SIZE COMPARISON\r\n"
+            << "TXT file: " << txtSize << " bytes\r\n"
+            << "DX file : " << dxSize << " bytes (including " << dx::HDR_SIZE
+            << "-byte header and packed flag)\r\n"
+            << "DX payload: " << encoded.payload.size() << " bytes\r\n"
+            << "Difference (TXT - DX): " << saved << " bytes\r\n"
+            << "Difference percentage: " << std::fixed << std::setprecision(3)
+            << savedPct << "% (negative means DX is larger)\r\n"
+            << "DX bits per character, including header: "
+            << std::setprecision(5) << (double(dxSize) * 8.0 / double(SAMPLE_COUNT)) << "\r\n"
+            << "Raw TXT bits per character: 8.00000\r\n\r\n"
+            << "CHARACTER COMPOSITION\r\n"
+            << "Uppercase letters: " << upper << "\r\n"
+            << "Lowercase letters: " << lower << "\r\n"
+            << "Digits: " << digits << "\r\n"
+            << "Spaces: " << spaces << "\r\n"
+            << "Punctuation / symbols: " << symbols << "\r\n"
+            << "Total: " << (upper + lower + digits + spaces + symbols) << "\r\n\r\n"
+            << "PER-CHARACTER FREQUENCY AND STORAGE CONTRIBUTION\r\n"
+            << "Char  ASCII  Count  Frequency(%)  Raw(bytes)  DX(bits)  DX(ideal bytes)\r\n"
+            << "-----------------------------------------------------------------------\r\n";
+        for (int ch = 32; ch <= 126; ++ch) {
+            const uint64_t count = frequency[(size_t)ch];
+            if (!count) continue;
+            out << " ";
+            if (ch == 32) out << "<SP>";
+            else out << "'" << char(ch) << "'";
+            out << "   " << std::setw(3) << ch
+                << "   " << std::setw(6) << count
+                << "   " << std::setw(10) << std::setprecision(4)
+                << (double(count) * 100.0 / double(SAMPLE_COUNT))
+                << "   " << std::setw(10) << count
+                << "   " << std::setw(8) << (count * 7)
+                << "   " << std::setw(14) << std::setprecision(2)
+                << (double(count) * 7.0 / 8.0) << "\r\n";
+        }
+        out << "\r\nNOTES\r\n"
+            << "- TXT stores each generated ASCII character as one byte.\r\n"
+            << "- DX stores each ASCII character in 7 bits, packed continuously.\r\n"
+            << "- Per-character DX byte values are theoretical fractional allocations;\r\n"
+            << "  bit contributions are exact, but byte boundaries are shared.\r\n"
+            << "- The DX size includes its container header, so small samples may\r\n"
+            << "  show no saving or a size increase.\r\n"
+            << "- This benchmark measures random printable ASCII, not all possible\r\n"
+            << "  file contents or Unicode text.\r\n\r\n"
+            << "Files saved in: " << folder << "\r\n"
+            << "TXT: " << txtPath << "\r\n"
+            << "DX : " << dxPath << "\r\n";
+        const std::string report = out.str();
+        {
+            std::ofstream f(reportPath, std::ios::binary);
+            f.write(report.data(), (std::streamsize)report.size());
+        }
+        showBenchmarkReport(report);
+        g.message = exact ? "Benchmark complete - exact round-trip passed"
+                          : "Benchmark failed - round-trip mismatch";
+        InvalidateRect(g.hwnd, nullptr, FALSE);
+    }
+    catch (const std::exception& e) {
+        MessageBoxA(g.hwnd, e.what(), "DXFS Benchmark Error", MB_OK | MB_ICONERROR);
     }
 }
 
@@ -1325,13 +1441,8 @@ static HMENU buildMenu() {
     AppendMenuW(gen, MF_STRING, IDM_GEN_LCG, L"&Random (LCG)");
     AppendMenuW(gen, MF_STRING, IDM_GEN_PATTERN, L"Repeating &pattern");
 
-    HMENU codec = CreatePopupMenu();
-    AppendMenuW(codec, MF_STRING, IDM_MODE_AUTO, L"&Auto");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_PACKED, L"&Packed");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_RLE, L"&RLE");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_PATTERN, L"&Pattern");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_CONSTANT, L"&Constant");
-    AppendMenuW(codec, MF_STRING, IDM_MODE_BLOCKED, L"&Blocked (lazy)");
+    HMENU tools = CreatePopupMenu();
+    AppendMenuW(tools, MF_STRING, IDM_BENCHMARK, L"&Benchmark character storage...");
 
     HMENU help = CreatePopupMenu();
     AppendMenuW(help, MF_STRING, IDM_INFO, L"&Info");
@@ -1341,7 +1452,7 @@ static HMENU buildMenu() {
     AppendMenuW(root, MF_POPUP, (UINT_PTR)file, L"&File");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)edit, L"&Edit");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)gen, L"&Generate");
-    AppendMenuW(root, MF_POPUP, (UINT_PTR)codec, L"&Codec");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)tools, L"&Tools");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)help, L"&Help");
     return root;
 }
@@ -1931,6 +2042,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case IDM_FIND:     showBar(App::Bar::Find, "Find: ", g.lastFind); break;
         case IDM_FINDNEXT: findNextFrom(g.cursor + 1); break;
         case IDM_JUMP:     showBar(App::Bar::Jump, "Jump to offset: "); break;
+        case IDM_BENCHMARK:
+            runBenchmark();
+            break;
         case IDM_INFO: {
             char buf[640];
             std::snprintf(buf, sizeof buf,
@@ -1959,12 +2073,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 L"Ins insert/overwrite  Middle-drag scroll",
                 L"About DX Studio", MB_OK | MB_ICONINFORMATION);
             break;
-        case IDM_MODE_AUTO:     g.mode = "auto";     g.message = "mode=auto";     break;
-        case IDM_MODE_PACKED:   g.mode = "packed";   g.message = "mode=packed";   break;
-        case IDM_MODE_RLE:      g.mode = "rle";      g.message = "mode=rle";      break;
-        case IDM_MODE_PATTERN:  g.mode = "pattern";  g.message = "mode=pattern";  break;
-        case IDM_MODE_CONSTANT: g.mode = "constant"; g.message = "mode=constant"; break;
-        case IDM_MODE_BLOCKED:  g.mode = "blocked";  g.message = "mode=blocked";  break;
+        // All saves use the native Packed representation. Generation modes remain intact.
         }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
