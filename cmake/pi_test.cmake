@@ -20,7 +20,7 @@ if(NOT rc EQUAL 0)
 endif()
 message(STATUS "gen: ${out}")
 
-# 2) info — confirm it is the constant codec and tiny
+# 2) info — confirm the generated digits are stored as native Packed data
 execute_process(
         COMMAND "${DXTOOL}" info "${WORKDIR}/pi.dx"
         RESULT_VARIABLE rc
@@ -31,11 +31,11 @@ if(NOT rc EQUAL 0)
 endif()
 message(STATUS "info:\n${info}")
 
-if(NOT info MATCHES "codec     : constant")
-    message(FATAL_ERROR "expected constant codec")
+if(NOT info MATCHES "codec     : packed")
+    message(FATAL_ERROR "expected native Packed codec")
 endif()
-if(NOT info MATCHES "file size : 33 bytes")
-    message(FATAL_ERROR "expected 33-byte file")
+if(NOT info MATCHES "file size : 457 bytes")
+    message(FATAL_ERROR "expected 457-byte Packed file for 1000 digits")
 endif()
 
 # 3) unpack and check the leading digits
