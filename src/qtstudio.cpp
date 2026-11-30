@@ -11,6 +11,8 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeySequence>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QMenu>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -90,6 +92,7 @@ public:
 
     void setDigits(QString digits) {
         digits_ = std::move(digits);
+        cursor_ = 0;
         matchStart_ = -1;
         matchLength_ = 0;
         updateScrollbars();
@@ -97,6 +100,7 @@ public:
     }
 
     const QString& digits() const { return digits_; }
+    void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
 
     void findNext(const QString& query) {
         if (query.isEmpty() || digits_.isEmpty()) return;
@@ -113,6 +117,54 @@ public:
     }
 
 protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        const QString typed = event->text();
+        bool changed = false;
+        if (typed.size() == 1 && (typed[0].isDigit() || typed[0] == QLatin1Char('.'))) {
+            digits_.insert(cursor_, typed);
+            ++cursor_;
+            changed = true;
+        } else {
+            switch (event->key()) {
+                case Qt::Key_Left: if (cursor_ > 0) --cursor_; break;
+                case Qt::Key_Right: if (cursor_ < digits_.size()) ++cursor_; break;
+                case Qt::Key_Home: cursor_ = (cursor_ / DigitsPerRow) * DigitsPerRow; break;
+                case Qt::Key_End: cursor_ = std::min<qsizetype>(digits_.size(), (cursor_ / DigitsPerRow + 1) * DigitsPerRow); break;
+                case Qt::Key_Backspace:
+                    if (cursor_ > 0) { digits_.remove(cursor_ - 1, 1); --cursor_; changed = true; }
+                    break;
+                case Qt::Key_Delete:
+                    if (cursor_ < digits_.size()) { digits_.remove(cursor_, 1); changed = true; }
+                    break;
+                default: QAbstractScrollArea::keyPressEvent(event); return;
+            }
+        }
+        if (changed) {
+            matchStart_ = -1;
+            updateScrollbars();
+            if (onChange_) onChange_();
+        }
+        const int row = int(cursor_ / DigitsPerRow);
+        if (row < verticalScrollBar()->value()) verticalScrollBar()->setValue(row);
+        else if (row >= verticalScrollBar()->value() + verticalScrollBar()->pageStep())
+            verticalScrollBar()->setValue(row - verticalScrollBar()->pageStep() + 1);
+        viewport()->update();
+        event->accept();
+    }
+
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton) {
+            const QFontMetrics fm(font());
+            const int lineHeight = fm.height() + 7;
+            const int row = verticalScrollBar()->value() + std::max(0, (event->position().y() - 16) / lineHeight);
+            const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
+            cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
+            viewport()->update();
+            setFocus();
+        }
+        QAbstractScrollArea::mousePressEvent(event);
+    }
+
     void resizeEvent(QResizeEvent* event) override {
         QAbstractScrollArea::resizeEvent(event);
         updateScrollbars();
@@ -147,11 +199,19 @@ protected:
             }
             painter.setPen(QColor("#dbe7ff"));
             painter.drawText(left, y + fm.ascent(), digits_.mid(int(start), int(count)));
+            if (cursor_ >= start && cursor_ <= start + count) {
+                const int col = int(cursor_ - start);
+                const int caretX = left + fm.horizontalAdvance(digits_.mid(int(start), col));
+                painter.setPen(QPen(QColor("#78b4ff"), 2));
+                painter.drawLine(caretX, y + 2, caretX, y + lineHeight - 2);
+            }
         }
     }
 
 private:
     QString digits_;
+    qsizetype cursor_ = 0;
+    std::function<void()> onChange_;
     qsizetype matchStart_ = -1;
     qsizetype matchLength_ = 0;
 
@@ -220,6 +280,10 @@ private:
         root->addWidget(cards);
 
         view_ = new DigitView;
+        view_->setOnChange([this] {
+            countLabel_->setText(QString::number(view_->digits().size()));
+            codecLabel_->setText("Modified");
+        });
         root->addWidget(view_, 1);
 
         busyLabel_ = new QLabel("Processing in background...");
