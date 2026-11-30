@@ -1,5 +1,6 @@
 #include "dx/format.hpp"
 #include "dx/blockstore.hpp"
+#include "dx/bigint.hpp"
 
 #include <QAbstractScrollArea>
 #include <QAction>
@@ -39,6 +40,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 #include <limits>
@@ -82,6 +84,342 @@ QString readDxFile(const QString& path) {
     }
     return QString::fromStdString(digits);
 }
+
+struct SeriesGen {
+    virtual ~SeriesGen() = default;
+    virtual size_t step(size_t iters) = 0;   // returns # stable digits
+    virtual std::string digits(size_t n) const = 0;
+    virtual size_t target() const = 0;
+    virtual bool done() const = 0;
+    virtual const char* name() const = 0;
+    virtual uint8_t constantId() const = 0;
+};
+
+// ---------- π : Machin's formula, streams via converging series ----------
+struct PiGen : SeriesGen {
+    size_t target_, guard_ = 24, g_;
+    dx::Big a_, sumA_, b_, sumB_;
+    uint64_t nA_ = 1, nB_ = 1;
+    bool doneA_ = false, doneB_ = false;
+
+    explicit PiGen(size_t target) : target_(target ? target : 1) {
+        g_ = target_ + guard_ - 1;
+        a_ = dx::pow10(g_); a_.divSmall(5);
+        b_ = dx::pow10(g_); b_.divSmall(239);
+        sumA_ = a_; sumB_ = b_;
+    }
+    size_t step(size_t iters) override {
+        for (size_t i = 0; i < iters; ++i) {
+            if (!doneA_) {
+                a_.divSmall(25);
+                if (a_.isZero()) doneA_ = true;
+                else {
+                    dx::Big t = a_; t.divSmall(2 * nA_ + 1);
+                    if (t.isZero()) doneA_ = true;
+                    else { if (nA_ & 1) sumA_.sub(t); else sumA_.add(t); ++nA_; }
+                }
+            }
+            if (!doneB_) {
+                b_.divSmall(239u * 239u);
+                if (b_.isZero()) doneB_ = true;
+                else {
+                    dx::Big t = b_; t.divSmall(2 * nB_ + 1);
+                    if (t.isZero()) doneB_ = true;
+                    else { if (nB_ & 1) sumB_.sub(t); else sumB_.add(t); ++nB_; }
+                }
+            }
+            if (doneA_ && doneB_) return target_;
+        }
+        double d = (double)nA_ * std::log10(25.0);
+        size_t stable = (size_t)d;
+        if (stable > target_) stable = target_;
+        return stable;
+    }
+    std::string digits(size_t n) const override {
+        dx::Big a = sumA_; a.mulSmall(16);
+        dx::Big b = sumB_; b.mulSmall(4);
+        a.sub(b);
+        dx::Big r = a;
+        for (size_t i = 0; i < guard_; ++i) r.divSmall(10);
+        std::string s = r.toDecimal(target_);
+        if (s.size() > n) s.resize(n);
+        return s;
+    }
+    size_t target() const override { return target_; }
+    bool done() const override { return doneA_ && doneB_; }
+    const char* name() const override { return "pi"; }
+    uint8_t constantId() const override { return 0; }
+};
+
+// ---------- e : Σ 1/k! ----------
+struct EGen : SeriesGen {
+    size_t target_, guard_ = 24, g_;
+    dx::Big sum_, term_;
+    uint64_t n_ = 1;
+
+    explicit EGen(size_t target) : target_(target ? target : 1) {
+        g_ = target_ + guard_ - 1;
+        sum_ = dx::pow10(g_);
+        term_ = sum_;
+    }
+    size_t step(size_t iters) override {
+        for (size_t i = 0; i < iters; ++i) {
+            term_.divSmall(n_);
+            if (term_.isZero()) return target_;
+            sum_.add(term_);
+            ++n_;
+        }
+        double d = (double)n_ * std::log10((double)n_ / 2.718281828459045);
+        size_t stable = (size_t)d;
+        if (stable > target_) stable = target_;
+        return stable;
+    }
+    std::string digits(size_t n) const override {
+        dx::Big r = sum_;
+        for (size_t i = 0; i < guard_; ++i) r.divSmall(10);
+        std::string s = r.toDecimal(target_);
+        if (s.size() > n) s.resize(n);
+        return s;
+    }
+    size_t target() const override { return target_; }
+    bool done() const override { return term_.isZero(); }
+    const char* name() const override { return "e"; }
+    uint8_t constantId() const override { return 1; }
+};
+
+// ---------- τ = 2π, streamed from PiGen ----------
+struct TauGen : SeriesGen {
+    PiGen inner_;
+    explicit TauGen(size_t target) : inner_(target) {}
+    size_t step(size_t iters) override { return inner_.step(iters); }
+    std::string digits(size_t n) const override {
+        std::string s = inner_.digits(n);
+        std::string r; r.reserve(s.size() + 1);
+        int carry = 0;
+        for (size_t i = s.size(); i-- > 0;) {
+            int v = (s[i] - '0') * 2 + carry;
+            r.push_back(char('0' + v % 10));
+            carry = v / 10;
+        }
+        if (carry) r.push_back(char('0' + carry));
+        std::reverse(r.begin(), r.end());
+        if (r.size() > n) r.resize(n);
+        return r;
+    }
+    size_t target() const override { return inner_.target(); }
+    bool done() const override { return inner_.done(); }
+    const char* name() const override { return "tau"; }
+    uint8_t constantId() const override { return 2; }
+};
+
+// ---------- √N : digit-by-digit square root, natively sliced ----------
+// Each step(iters) call produces up to `iters` more digits, so the GUI
+// never blocks for longer than one slice's worth of work.
+struct SqrtGen : SeriesGen {
+    uint64_t N_;
+    size_t   target_;
+    dx::Big  R_;            // current root
+    dx::Big  P_;            // running remainder
+    std::string result_;    // digits produced so far (integer part + decimals)
+    size_t   produced_ = 0;
+    bool     init_ = false;
+    bool     done_ = false;
+    uint8_t  id_;
+    const char* nm_;
+
+    SqrtGen(size_t target, uint64_t N, const char* nm, uint8_t id)
+        : N_(N), target_(target ? target : 1), id_(id), nm_(nm) {
+    }
+
+    size_t step(size_t iters) override {
+        if (!init_) {
+            uint64_t r0 = 0;
+            while ((r0 + 1) * (r0 + 1) <= N_) ++r0;
+            R_ = dx::Big(r0);
+            P_ = dx::Big(N_ - r0 * r0);
+            result_ = std::to_string(r0);
+            produced_ = 1;
+            init_ = true;
+            if (produced_ >= target_) done_ = true;
+            return produced_;
+        }
+
+        for (size_t i = 0; i < iters && !done_; ++i) {
+            P_.mulSmall(100);
+
+            int chosen = 0;
+            for (int d = 9; d >= 0; --d) {
+                dx::Big t = R_;
+                t.mulSmall(20u * (uint64_t)d);
+                dx::Big d2{ uint64_t(d) * uint64_t(d) };
+                t.add(d2);
+                if (dx::Big::cmp(P_, t) >= 0) { chosen = d; break; }
+            }
+
+            dx::Big t = R_;
+            t.mulSmall(20u * (uint64_t)chosen);
+            dx::Big d2{ uint64_t(chosen) * uint64_t(chosen) };
+            t.add(d2);
+            P_.sub(t);
+
+            R_.mulSmall(10);
+            dx::Big db{ uint64_t(chosen) };
+            R_.add(db);
+
+            result_ += char('0' + chosen);
+            ++produced_;
+            if (produced_ >= target_) { done_ = true; break; }
+        }
+        return produced_ <= target_ ? produced_ : target_;
+    }
+
+    std::string digits(size_t n) const override {
+        if (result_.size() >= n) return result_.substr(0, n);
+        std::string s = result_;
+        s.append(n - s.size(), '0');
+        return s;
+    }
+    size_t target() const override { return target_; }
+    bool done() const override { return done_; }
+    const char* name() const override { return nm_; }
+    uint8_t constantId() const override { return id_; }
+};
+
+// ---------- φ = (1 + √5) / 2, streamed from SqrtGen on √5 ----------
+struct PhiGen : SeriesGen {
+    SqrtGen inner_;
+    std::string cache_;
+    size_t produced_ = 0;
+    size_t target_;
+    bool done_ = false;
+
+    explicit PhiGen(size_t target)
+        : inner_(target, 5, "phi", 3), target_(target ? target : 1) {
+    }
+
+    size_t step(size_t iters) override {
+        if (done_) return target_;
+        size_t got = inner_.step(iters);
+        if (got == 0) return produced_;
+
+        std::string s5 = inner_.digits(got);     // "d0 d1 d2 ... d_{got-1}"
+        size_t k = got - 1;                      // decimals produced
+
+        // Parse s5 as decimal integer
+        dx::Big acc{ uint64_t(0) };
+        for (char c : s5) {
+            acc.mulSmall(10);
+            dx::Big dd{ uint64_t(c - '0') };
+            acc.add(dd);
+        }
+
+        dx::Big powk = dx::pow10(k);
+        acc.add(powk);          // (10^k + sqrt5_scaled)
+        acc.divSmall(2);        // φ_scaled = (10^k + sqrt5_scaled) / 2
+
+        cache_ = acc.toDecimal(got);
+        produced_ = got;
+
+        if (inner_.done() || produced_ >= target_) {
+            done_ = true;
+            if (cache_.size() > target_) cache_.resize(target_);
+        }
+        return produced_;
+    }
+
+    std::string digits(size_t n) const override {
+        if (cache_.size() >= n) return cache_.substr(0, n);
+        std::string s = cache_;
+        s.append(n - s.size(), '0');
+        return s;
+    }
+    size_t target() const override { return target_; }
+    bool done() const override { return done_; }
+    const char* name() const override { return "phi"; }
+    uint8_t constantId() const override { return 3; }
+};
+
+// ---------- hardcoded-prefix constants (γ, δ, α) ----------
+struct PrefixGen : SeriesGen {
+    size_t target_;
+    std::string cached_;
+    uint8_t id_;
+    const char* nm_;
+
+    PrefixGen(size_t target, uint8_t id, const char* nm)
+        : target_(target ? target : 1), id_(id), nm_(nm) {
+    }
+
+    size_t step(size_t) override {
+        if (cached_.empty()) {
+            cached_ = dx::constantDigits(id_, target_);
+        }
+        return target_;
+    }
+    std::string digits(size_t n) const override {
+        if (cached_.empty()) return std::string(n, '0');
+        std::string s = cached_;
+        if (s.size() > n) s.resize(n);
+        return s;
+    }
+    size_t target() const override { return target_; }
+    bool done() const override { return !cached_.empty(); }
+    const char* name() const override { return nm_; }
+    uint8_t constantId() const override { return id_; }
+};
+
+// ---------- ζ(3) : Apéry's accelerated series ----------
+struct Zeta3Gen : SeriesGen {
+    size_t target_, guard_ = 24, g_;
+    dx::Big scale_, total_, binom_;
+    uint64_t k_ = 1;
+    bool done_ = false;
+
+    explicit Zeta3Gen(size_t target) : target_(target ? target : 1) {
+        g_ = target_ + guard_ - 1;
+        scale_ = dx::pow10(g_);
+        total_ = scale_;
+        binom_ = dx::Big(2);        // C(2,1) = 2
+    }
+    size_t step(size_t iters) override {
+        for (size_t i = 0; i < iters && !done_; ++i) {
+            if (k_ > 1) {
+                uint64_t a = 2 * k_, b = 2 * k_ - 1;
+                binom_.mulSmall(a);
+                binom_.mulSmall(b);
+                binom_.divSmall(k_ * k_);
+            }
+            dx::Big term = scale_;
+            term.divSmall(k_ * k_ * k_);
+            dx::Big q = term.divmodBig(binom_, term);   // q = term / binom
+            if (q.isZero()) { done_ = true; break; }
+            if (k_ & 1) total_.add(q); else total_.sub(q);
+            ++k_;
+            if (k_ > 100000) { done_ = true; break; }
+        }
+        // ~0.6 digits per term
+        size_t st = (size_t)((double)k_ * 0.6);
+        return (std::min)(st, target_);
+    }
+    std::string digits(size_t n) const override {
+        dx::Big r = total_;
+        r.mulSmall(5);
+        r.divSmall(2);
+        for (size_t i = 0; i < guard_; ++i) r.divSmall(10);
+        std::string s = r.toDecimal(target_);
+        if (s.size() > n) s.resize(n);
+        return s;
+    }
+    size_t target() const override { return target_; }
+    bool done() const override { return done_; }
+    const char* name() const override { return "zeta3"; }
+    uint8_t constantId() const override { return 8; }
+};
+
+// ====================================================================
+//  App state
+// ====================================================================
+
 
 class DigitView final : public QAbstractScrollArea {
 public:
@@ -265,6 +603,9 @@ private:
     bool dirty_ = false;
     bool generationActive_ = false;
     bool discardGenerationResult_ = false;
+    std::unique_ptr<SeriesGen> generator_;
+    size_t generationTarget_ = 0;
+    size_t generationStable_ = 0;
     QLineEdit* search_ = nullptr;
     QString currentPath_;
     QFutureWatcher<QString> openWatcher_;
