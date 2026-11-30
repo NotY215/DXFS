@@ -236,7 +236,7 @@ static void ensureEditable() {
 static void createFont() {
     if (g.hFont) DeleteObject(g.hFont);
     LOGFONTW lf = {};
-    lf.lfHeight = -18;
+    lf.lfHeight = -16;
     lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfQuality = CLEARTYPE_QUALITY;
@@ -1028,6 +1028,9 @@ static HMENU buildMenu() {
     AppendMenuW(codec, MF_STRING, IDM_MODE_CONSTANT, L"&Constant (pi, e)");
     AppendMenuW(codec, MF_STRING, IDM_MODE_BLOCKED,  L"&Blocked (lazy)");
 
+    HMENU view = CreatePopupMenu();
+    AppendMenuW(view, MF_STRING, IDM_DECIMAL, L"Show decimal point");
+
     HMENU help = CreatePopupMenu();
     AppendMenuW(help, MF_STRING, IDM_INFO,  L"&Info");
     AppendMenuW(help, MF_STRING, IDM_ABOUT, L"&About");
@@ -1037,6 +1040,7 @@ static HMENU buildMenu() {
     AppendMenuW(root, MF_POPUP, (UINT_PTR)edit,  L"&Edit");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)gen,   L"&Generate");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)codec, L"&Codec");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)view,  L"&View");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)help,  L"&Help");
     return root;
 }
@@ -1334,6 +1338,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
 
+            if (g.opening) return 0;
+
             if (g.genState == App::GenState::Running) {
                 if (wp == VK_ESCAPE) {
                     KillTimer(hwnd, TIMER_GEN);
@@ -1423,7 +1429,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
-            if (g.genState == App::GenState::Running) return 0;
+            if (g.opening || g.genState == App::GenState::Running) return 0;
             if (wp >= '0' && wp <= '9') {
                 if (totalDigits() >= MAX_BUFFER) {
                     g.message = "Buffer size limit reached";
@@ -1450,6 +1456,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_COMMAND: {
             int id = LOWORD(wp);
+            if (g.opening) {
+                if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
             if (g.genState == App::GenState::Running) {
                 if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
                 return 0;
@@ -1531,6 +1541,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case IDM_MODE_PATTERN:  g.mode = "pattern";  g.message = "mode=pattern";  break;
                 case IDM_MODE_CONSTANT: g.mode = "constant"; g.message = "mode=constant"; break;
                 case IDM_MODE_BLOCKED:  g.mode = "blocked";  g.message = "mode=blocked";  break;
+                case IDM_DECIMAL:
+                    g.showDecimalPoint = !g.showDecimalPoint;
+                    CheckMenuItem(GetMenu(hwnd), IDM_DECIMAL, MF_BYCOMMAND |
+                        (g.showDecimalPoint ? MF_CHECKED : MF_UNCHECKED));
+                    g.message = g.showDecimalPoint ? "Decimal point shown after first digit" : "Decimal point hidden";
+                    break;
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
@@ -1557,6 +1573,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_DESTROY:
             KillTimer(hwnd, TIMER_CARET);
             KillTimer(hwnd, TIMER_GEN);
+            KillTimer(hwnd, TIMER_OPEN);
             if (g.hFont) DeleteObject(g.hFont);
             PostQuitMessage(0);
             return 0;
