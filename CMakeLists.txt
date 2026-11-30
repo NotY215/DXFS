@@ -86,14 +86,11 @@ endif()
 #  install
 # ==================================================================
 install(TARGETS dxtool RUNTIME DESTINATION bin)
-if(WIN32)
-    if(TARGET dxstudio)
+if(TARGET dxstudio)
     install(TARGETS dxstudio RUNTIME DESTINATION bin)
 endif()
-else()
-    if(TARGET dxedit)
+if(TARGET dxedit)
     install(TARGETS dxedit RUNTIME DESTINATION bin)
-endif()
 endif()
 
 # ==================================================================
