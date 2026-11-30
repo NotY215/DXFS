@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
             std::printf("chars     : %llu\n", (unsigned long long)f->count);
             std::printf("payload   : %zu bytes\n", f->payload.size());
             std::printf("file size : %zu bytes\n", bytes.size());
-            std::printf("density   : %.4f bits/digit\n",
+            std::printf("density   : %.4f bits/character\n",
                         bytes.size() * 8.0 / (eff > 0 ? eff : 1.0));
             std::printf("vs ASCII  : %.1fx size ratio\n",
                         eff / double(bytes.size() ? bytes.size() : 1));
