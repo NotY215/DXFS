@@ -456,6 +456,7 @@ struct OpenResult {
     dx::File file;
     dx::BlockReader blockReader;
     bool lazy = false;
+    bool constant = false;
 };
 
 static void loadFileWorker(HWND hwnd, std::string path,
@@ -484,7 +485,11 @@ static void loadFileWorker(HWND hwnd, std::string path,
             auto parsed = dx::deserialize(bytes, &err);
             if (parsed) {
                 result->file = *parsed;
-                result->digits = dx::materialize(result->file);
+                if (result->file.kind == dx::Kind::Constant && !result->file.payload.empty() && result->file.payload[0] < 9) {
+                    result->constant = true;
+                } else {
+                    result->digits = dx::materialize(result->file);
+                }
             } else {
                 std::string raw(bytes.begin(), bytes.end());
                 result->digits = dx::normalizeDigitStream(raw);
@@ -1411,6 +1416,29 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g.lastConstantId = (g.file.kind == dx::Kind::Constant && !g.file.payload.empty())
             ? (int)g.file.payload[0] : -1;
         resetEditHistory();
+        if (result->constant) {
+            const dx::File savedFile = result->file;
+            const int constantId = (int)savedFile.payload[0];
+            if (savedFile.count == 0 || savedFile.count > MAX_BUFFER) {
+                g.opening = false;
+                g.message = "Constant file digit count is outside the supported range";
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            g.path = result->path;
+            g.file = savedFile;
+            g.opening = false;
+            g.openingConstant = true;
+            startStreamingGen(constantId, (size_t)savedFile.count);
+            g.file = savedFile;
+            g.path = result->path;
+            g.dirty = false;
+            g.lastConstantId = -1;
+            g.message = std::string("Recalculating ") + dx::constantName((uint8_t)constantId) + " while opening...";
+            refreshTitle();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (result->lazy) {
             g.blockReader = std::move(result->blockReader);
             g.digits.clear();
@@ -1497,11 +1525,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
             if (finished) {
                 KillTimer(hwnd, TIMER_GEN);
-                g.digits = g.gen->digits(g.gen->target());
                 g.cursor = g.digits.size();
                 g.anchor = g.cursor;
-                g.dirty = true;
+                g.dirty = !g.openingConstant;
                 g.lastConstantId = (int)g.gen->constantId();
+                g.openingConstant = false;
                 g.genState = App::GenState::Idle;
                 g.gen.reset();
                 ensureCursorVisible();
@@ -1706,6 +1734,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         if (g.genState == App::GenState::Running) {
             if (wp == VK_ESCAPE) {
+                g.openingConstant = false;
                 KillTimer(hwnd, TIMER_GEN);
                 g.genState = App::GenState::Idle;
                 g.gen.reset();
@@ -1793,6 +1822,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_CHAR: {
+        if (g.opening) return 0;
         if (g.bar != App::Bar::None) {
             if (wp >= 32 && wp < 127) {
                 g.barText += (char)wp;
@@ -1837,6 +1867,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_COMMAND: {
+        if (g.opening) return 0;
         int id = LOWORD(wp);
         if (g.genState == App::GenState::Running) {
             if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
