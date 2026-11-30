@@ -66,6 +66,13 @@ The `auto` mode compares the applicable ordinary codecs. Generator storage is
 used when the input is explicitly represented as a supported constant
 generator. LZ can also be selected explicitly with `--mode lz`.
 
+Constant-generator records can also preserve a decimal point without expanding
+the generated digits. The generator ID remains one byte and an optional second
+payload byte stores the decimal-point position. For example, a π record with a
+decimal point is 34 bytes total (32-byte header + 2-byte payload), compared
+with 33 bytes when no decimal point is present. The digit count includes the
+visible decimal point. Existing one-byte constant records remain readable.
+
 ## DX Studio
 
 DX Studio is the Windows desktop editor. It retains the native Win32 UI and
