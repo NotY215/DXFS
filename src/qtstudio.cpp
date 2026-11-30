@@ -47,6 +47,7 @@
 #include <functional>
 #include <stdexcept>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -54,38 +55,43 @@ namespace {
 
 constexpr int DigitsPerRow = 80;
 
-QString readDxFile(const QString& path) {
+struct LoadedDocument {
+    QString digits;
+    std::shared_ptr<dx::BlockReader> lazyReader;
+    uint64_t count = 0;
+};
+
+LoadedDocument readDxFile(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error(file.errorString().toStdString());
-
     const QByteArray raw = file.readAll();
     if (raw.size() < 4)
         throw std::runtime_error("File is too small to be a DXFS container.");
-
     std::vector<uint8_t> bytes(raw.begin(), raw.end());
-    std::string digits;
+    LoadedDocument document;
     if (raw.startsWith("DXF2")) {
-        dx::BlockReader reader;
+        auto reader = std::make_shared<dx::BlockReader>();
         std::string error;
-        if (!reader.open(bytes, &error))
-            throw std::runtime_error(error);
-        if (reader.count() > uint64_t((std::numeric_limits<int>::max)()))
-            throw std::runtime_error("This file exceeds the current Qt viewer's addressable text size.");
-        digits = reader.readRange(0, reader.count());
-    } else if (raw.startsWith("DXF1")) {
+        if (!reader->open(bytes, &error)) throw std::runtime_error(error);
+        document.count = reader->count();
+        document.lazyReader = std::move(reader);
+        return document;
+    }
+    std::string digits;
+    if (raw.startsWith("DXF1")) {
         std::string error;
         auto decoded = dx::deserialize(bytes, &error);
         if (!decoded) throw std::runtime_error(error);
-        if (decoded->count > uint64_t((std::numeric_limits<int>::max)()))
-            throw std::runtime_error("This file exceeds the current Qt viewer's addressable text size.");
         digits = dx::materialize(*decoded);
     } else {
         digits = dx::normalizeDigitStream(std::string(raw.constData(), size_t(raw.size())));
         if (digits.empty() && !raw.isEmpty())
             throw std::runtime_error("The selected file is neither a DXFS container nor a valid digit stream.");
     }
-    return QString::fromStdString(digits);
+    document.count = digits.size();
+    document.digits = QString::fromStdString(digits);
+    return document;
 }
 
 struct SeriesGen {
@@ -438,6 +444,8 @@ public:
     }
 
     void setDigits(QString digits) {
+        lazyReader_.reset();
+        lazyCount_ = 0;
         digits_ = std::move(digits);
         cursor_ = 0;
         anchor_ = 0;
@@ -450,6 +458,16 @@ public:
     }
 
     const QString& digits() const { return digits_; }
+    void setLazyReader(std::shared_ptr<dx::BlockReader> reader, uint64_t count) {
+        lazyReader_ = std::move(reader); lazyCount_ = count; digits_.clear(); cursor_ = 0; anchor_ = 0;
+        undoStack_.clear(); redoStack_.clear(); updateScrollbars(); viewport()->update();
+    }
+    bool isLazy() const { return bool(lazyReader_); }
+    uint64_t totalCount() const { return lazyReader_ ? lazyCount_ : uint64_t(digits_.size()); }
+    QString materializeAll() const {
+        if (!lazyReader_) return digits_;
+        return QString::fromStdString(lazyReader_->readRange(0, lazyCount_));
+    }
     void appendDigits(const QString& chunk) { digits_ += chunk; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); viewport()->update(); }
     void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
 
@@ -475,7 +493,7 @@ public:
     }
 
     void jumpToPosition(quint64 position) {
-        cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(position > quint64((std::numeric_limits<qsizetype>::max)()) ? digits_.size() : position));
+        cursor_ = qsizetype(std::min<uint64_t>(totalCount(), position));
         anchor_ = cursor_;
         ensureCursorVisible();
         setFocus();
@@ -483,7 +501,7 @@ public:
     }
 
     void findNext(const QString& query) {
-        if (query.isEmpty() || digits_.isEmpty()) return;
+        if (query.isEmpty() || digits_.isEmpty() || lazyReader_) return;
         qsizetype from = matchStart_ >= 0 ? matchStart_ + matchLength_ : 0;
         qsizetype found = digits_.indexOf(query, from);
         if (found < 0) found = digits_.indexOf(query, 0);
@@ -498,6 +516,7 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override {
+        if (lazyReader_) { QAbstractScrollArea::keyPressEvent(event); return; }
         const auto mods = event->modifiers();
         if (mods.testFlag(Qt::ControlModifier)) {
             switch (event->key()) {
@@ -617,17 +636,18 @@ protected:
 
         for (int r = 0; r < visibleRows; ++r) {
             const qsizetype start = qsizetype(firstRow + r) * DigitsPerRow;
-            if (start >= digits_.size()) break;
+            if (uint64_t(start) >= totalCount()) break;
             const int y = top + r * lineHeight;
             painter.setPen(QColor("#858b96"));
             painter.drawText(4, y + fm.ascent(), QString("%1").arg(firstRow + r + 1, 6, 10, QLatin1Char('0')));
-            const qsizetype count = std::min<qsizetype>(DigitsPerRow, digits_.size() - start);
+            const qsizetype count = qsizetype(std::min<uint64_t>(DigitsPerRow, totalCount() - uint64_t(start)));
+            const QString rowText = lazyReader_ ? QString::fromStdString(lazyReader_->readRange(uint64_t(start), uint64_t(count))) : digits_.mid(int(start), int(count));
 
             if (matchStart_ >= start && matchStart_ < start + count) {
                 const qsizetype a = matchStart_ - start;
                 const qsizetype b = std::min<qsizetype>(count, a + matchLength_);
-                const int x1 = left + fm.horizontalAdvance(digits_.left(int(a)));
-                const int x2 = x1 + fm.horizontalAdvance(digits_.mid(int(a), int(b - a)));
+                const int x1 = left + fm.horizontalAdvance(rowText.left(int(a)));
+                const int x2 = x1 + fm.horizontalAdvance(rowText.mid(int(a), int(b - a)));
                 painter.fillRect(QRect(x1, y, x2, lineHeight), QColor("#254a73"));
             }
             const qsizetype selLo = std::min(cursor_, anchor_);
@@ -635,15 +655,15 @@ protected:
             if (selLo < start + count && selHi > start) {
                 const qsizetype sa = std::max(selLo, start) - start;
                 const qsizetype sb = std::min(selHi, start + count) - start;
-                const int sx = left + fm.horizontalAdvance(digits_.mid(int(start), int(sa)));
-                const int sw = fm.horizontalAdvance(digits_.mid(int(start + sa), int(sb - sa)));
+                const int sx = left + fm.horizontalAdvance(rowText.mid(0, int(sa)));
+                const int sw = fm.horizontalAdvance(rowText.mid(int(sa), int(sb - sa)));
                 painter.fillRect(QRect(sx, y, sw, lineHeight), QColor("#005aaa"));
             }
             painter.setPen(QColor("#dcdcdc"));
-            painter.drawText(left, y + fm.ascent(), digits_.mid(int(start), int(count)));
+            painter.drawText(left, y + fm.ascent(), rowText);
             if (cursor_ >= start && cursor_ < start + count) {
                 const int col = int(cursor_ - start);
-                const int caretX = left + fm.horizontalAdvance(digits_.mid(int(start), col));
+                const int caretX = left + fm.horizontalAdvance(rowText.left(col));
                 painter.setPen(QPen(QColor("#f0f0f0"), 2));
                 painter.drawLine(caretX, y + 2, caretX, y + lineHeight - 2);
             }
@@ -652,6 +672,8 @@ protected:
 
 private:
     QString digits_;
+    std::shared_ptr<dx::BlockReader> lazyReader_;
+    uint64_t lazyCount_ = 0;
     qsizetype cursor_ = 0;
     qsizetype anchor_ = 0;
     QStringList undoStack_;
@@ -661,7 +683,8 @@ private:
     qsizetype matchLength_ = 0;
 
     void updateScrollbars() {
-        const int rows = int((digits_.size() + DigitsPerRow - 1) / DigitsPerRow);
+        const uint64_t total = totalCount();
+        const int rows = int((total + DigitsPerRow - 1) / DigitsPerRow);
         const int visible = std::max(1, viewport()->height() / (fontMetrics().height() + 7));
         verticalScrollBar()->setPageStep(visible);
         verticalScrollBar()->setRange(0, std::max(0, rows - visible));
@@ -712,7 +735,7 @@ private:
     size_t generationStable_ = 0;
     QLineEdit* search_ = nullptr;
     QString currentPath_;
-    QFutureWatcher<QString> openWatcher_;
+    QFutureWatcher<LoadedDocument> openWatcher_;
     QFutureWatcher<QString> actionWatcher_;
 
     void buildUi() {
@@ -814,9 +837,9 @@ private:
 
         connect(stopButton_, &QPushButton::clicked, this, [this] { stopGeneration(); });
         connect(&revealTimer_, &QTimer::timeout, this, [this] { revealNextChunk(); });
-        connect(&openWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
+        connect(&openWatcher_, &QFutureWatcher<LoadedDocument>::finished, this, [this] {
             try {
-                const QString result = openWatcher_.result();
+                const LoadedDocument result = openWatcher_.result();
                 if (discardGenerationResult_) {
                     discardGenerationResult_ = false;
                     generationActive_ = false;
@@ -833,14 +856,16 @@ private:
                     revealTimer_.start(12);
                     fileLabel_->setText("Generated data");
                 } else {
-                    view_->setDigits(result);
+                    if (result.lazyReader) view_->setLazyReader(result.lazyReader, result.count);
+                    else view_->setDigits(result.digits);
                     lastGeneratorId_ = -1;
                     dirty_ = false;
                     setWindowTitle("DX Studio");
-                    countLabel_->setText(QString("%1 digits").arg(qlonglong(view_->digits().size())));
+                    countLabel_->setText(QString("%1 digits").arg(qulonglong(view_->totalCount())));
                     fileLabel_->setText(QFileInfo(currentPath_).fileName());
                     codecLabel_->setText("Decoded / ready");
-                    progressText_->setText("Loaded");
+                    progressText_->setText(result.lazyReader ? "Lazy block view" : "Loaded");
+                    codecLabel_->setText(result.lazyReader ? "Blocked • lazy view" : "Decoded / ready");
                     progressBar_->setRange(0, 1000);
                     progressBar_->setValue(1000);
                     statusBar()->showMessage("Loaded and rendered", 5000);
