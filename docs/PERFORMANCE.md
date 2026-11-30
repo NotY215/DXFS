@@ -22,3 +22,13 @@ DX Studio's Qt digit view paints only the visible 80-character rows. The backing
 ## Measurement requirements
 
 Do not publish speedup claims without repeatable before-and-after measurements on the same machine, build configuration, file, and warm/cold-cache conditions. Track peak memory as well as elapsed time.
+
+
+## DX Studio workflow
+
+- The Open command is restricted to DXFS `.dx` containers. Text and other output formats are produced through Export.
+- Export formats currently supported by the desktop UI: TXT, Markdown, CSV, JSON, HTML, and XML.
+- New file creates an empty digit-stream document. The editor accepts numeric characters and a decimal point; arbitrary prose/binary files are not part of the current digit-stream format.
+- Unsaved changes are checked before opening another file, creating a new file, or closing the application.
+- Generator results are calculated on a worker thread, then streamed into the viewport in chunks with a live count. Stop halts the reveal and discards a result if the calculation is still running; the current constant-generation algorithms do not yet expose cooperative cancellation inside their arithmetic loops.
+- The decimal display option inserts a visual decimal point after the first digit. It is retained as part of the digit stream when saved/exported.
