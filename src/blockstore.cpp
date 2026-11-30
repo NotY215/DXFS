@@ -73,6 +73,11 @@ std::vector<uint8_t> BlockWriter::finish() {
 // ================================= reader =================================
 
 bool BlockReader::open(const std::vector<uint8_t>& bytes, std::string* err) {
+    std::vector<uint8_t> copy(bytes);
+    return open(std::move(copy), err);
+}
+
+bool BlockReader::open(std::vector<uint8_t>&& bytes, std::string* err) {
     auto fail = [&](const char* m) { if (err) *err = m; return false; };
 
     if (bytes.size() < 32)                         return fail("file too short");
@@ -110,7 +115,7 @@ bool BlockReader::open(const std::vector<uint8_t>& bytes, std::string* err) {
         if (i > 0 && offsets[i] < offsets[i - 1]) return fail("block offsets not monotonic");
     }
 
-    bytes_      = bytes;
+    bytes_      = std::move(bytes);
     count_      = count;
     blockSize_  = blockSize;
     blockCount_ = blockCount;
