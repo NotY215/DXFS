@@ -467,7 +467,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             "This document has unsaved changes. Do you want to save them?",
             QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
         if (answer == QMessageBox::Cancel) return false;
-        if (answer == QMessageBox::Yes) { saveDx(); return !dirty_; }
+        if (answer == QMessageBox::Yes) return saveDx();
         return true;
     }
 
@@ -543,13 +543,12 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         statusBar()->showMessage("Stopped displaying generated digits. Visible digits remain in the document.", 6000);
     }
 
-    void saveDx() {
-        if (view_->digits().isEmpty()) return;
-        const QString path = QFileDialog::getSaveFileName(this, "Save compressed DXFS file", "output.dx", "DXFS files (*.dx)");
-        if (path.isEmpty()) return;
-        const std::string digits = view_->digits().toStdString();
-        setBusy("Encoding and saving in background...");
-        actionWatcher_.setFuture(QtConcurrent::run([path, digits] {
+    bool saveDx() {
+        const QString initial = currentPath_.isEmpty() ? "untitled.dx" : currentPath_;
+        const QString path = QFileDialog::getSaveFileName(this, "Save DXFS container", initial, "DXFS containers (*.dx)");
+        if (path.isEmpty()) return false;
+        try {
+            const std::string digits = view_->digits().toStdString();
             dx::File encoded = dx::encode(digits, "auto");
             const auto bytes = dx::serialize(encoded);
             QSaveFile file(path);
@@ -557,8 +556,18 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) != qint64(bytes.size()))
                 throw std::runtime_error(file.errorString().toStdString());
             if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
-            return QString("Saved %1 bytes using %2").arg(qulonglong(bytes.size())).arg(dx::kindName(encoded.kind));
-        }));
+            currentPath_ = path;
+            dirty_ = false;
+            setWindowTitle("DX Studio");
+            fileLabel_->setText(QFileInfo(path).fileName());
+            codecLabel_->setText(QString("Compressed • %1").arg(dx::kindName(encoded.kind)));
+            progressText_->setText(QString("Saved %1 digits • %2 bytes • method: %3").arg(qlonglong(digits.size())).arg(qulonglong(bytes.size())).arg(dx::kindName(encoded.kind)));
+            statusBar()->showMessage("Saved DXFS container", 5000);
+            return true;
+        } catch (const std::exception& e) {
+            QMessageBox::critical(this, "Save failed", e.what());
+            return false;
+        }
     }
 
     void exportDigits() {
