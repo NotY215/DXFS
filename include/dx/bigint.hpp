@@ -178,6 +178,23 @@ public:
         return *this;
     }
 
+    // Convert only the most-significant `count` decimal characters.
+    // This avoids building the entire decimal string for live generator previews.
+    std::string toDecimalPrefix(size_t count) const {
+        if (count == 0) return {};
+        if (L.empty()) return std::string(count, '0');
+        std::string out = std::to_string(L.back());
+        if (out.size() >= count) { out.resize(count); return out; }
+        for (size_t i = L.size() - 1; i-- > 0 && out.size() < count;) {
+            std::string part = std::to_string(L[i]);
+            out.append(9 - part.size(), '0');
+            out += part;
+        }
+        if (out.size() < count) out.insert(0, count - out.size(), '0');
+        if (out.size() > count) out.resize(count);
+        return out;
+    }
+
     std::string toDecimal(size_t width = 0) const {
         if (L.empty()) return std::string(width, '0');
         std::string s = std::to_string(L.back());
