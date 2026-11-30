@@ -833,6 +833,7 @@ private:
                     statusBar()->showMessage("Calculation complete. Streaming digits to the viewer...", 5000);
                 } else {
                     view_->setDigits(result);
+                    lastGeneratorId_ = -1;
                     dirty_ = false;
                     setWindowTitle("DX Studio");
                     countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
@@ -925,7 +926,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
     }
 
     bool confirmUnsaved() {
-        if (generationActive_ && !dirty_) stopGeneration();
+        if (generationActive_) stopGeneration();
         if (!dirty_) return true;
         const auto answer = QMessageBox::question(this, "Unsaved changes",
             "This document has unsaved changes. Do you want to save them?",
@@ -938,6 +939,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
     void newFile() {
         if (!confirmUnsaved()) return;
         currentPath_.clear();
+        lastGeneratorId_ = -1;
         view_->setDigits(QString());
         dirty_ = false;
         setWindowTitle("DX Studio");
@@ -1125,7 +1127,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             dx::File encoded;
             if (lastGeneratorId_ >= 0 && digits.size() > 0) {
                 encoded.kind = dx::Kind::Constant;
-                encoded.count = uint64_t(digits.size());
+                encoded.count = uint64_t(std::count_if(digits.begin(), digits.end(), [](char ch) { return ch >= '0' && ch <= '9'; }));
                 encoded.payload.push_back(uint8_t(lastGeneratorId_));
             } else {
                 encoded = dx::encode(digits, "auto");
