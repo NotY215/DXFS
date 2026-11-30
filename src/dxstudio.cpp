@@ -485,6 +485,7 @@ static void loadFileWorker(HWND hwnd, std::string path,
             std::string err;
             auto parsed = dx::deserialize(bytes, &err);
             if (parsed) {
+                if (parsed->count > MAX_BUFFER) throw std::runtime_error("Decoded file exceeds the editor buffer limit");
                 result->file = *parsed;
                 if (result->file.kind == dx::Kind::Constant && !result->file.payload.empty() && result->file.payload[0] < 9) {
                     result->constant = true;
@@ -904,6 +905,7 @@ static void doNew() {
     g.blockReader.clearCache();
     g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
     g.lastConstantId = -1;
+    g.openingConstant = false;
     resetEditHistory();
     g.message = "New file";
     refreshTitle();
