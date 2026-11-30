@@ -31,6 +31,11 @@
 static const wchar_t* APP_CLASS = L"DxStudioWnd";
 static const wchar_t* APP_TITLE = L"DX Studio";
 
+constexpr int    DPR            = 80;
+constexpr size_t MAX_BUFFER     = 1000000000ULL;
+constexpr UINT_PTR TIMER_CARET  = 1;
+constexpr UINT_PTR TIMER_GEN    = 2;
+constexpr UINT_PTR TIMER_OPEN   = 3;
 constexpr int    DPR = 80;
 constexpr size_t MAX_BUFFER = 1000000000ULL;
 constexpr UINT_PTR TIMER_CARET = 1;
@@ -46,7 +51,7 @@ enum {
     IDM_GEN_LCG = 1010, IDM_GEN_PATTERN = 1011,
     IDM_INFO, IDM_ABOUT,
     IDM_MODE_AUTO, IDM_MODE_PACKED, IDM_MODE_RLE,
-    IDM_MODE_PATTERN, IDM_MODE_CONSTANT, IDM_MODE_BLOCKED
+    IDM_MODE_PATTERN, IDM_MODE_CONSTANT, IDM_MODE_BLOCKED, IDM_DECIMAL
 };
 
 static int genId(int k) { return IDM_GEN_BASE + k; }
@@ -407,6 +412,14 @@ struct App {
     size_t anchor = 0;
     bool   selecting = false;
     size_t topLine = 0;
+    bool   insert  = true;
+    bool   dirty   = false;
+    bool   cursorVisible = true;
+    bool   showDecimalPoint = false;
+    bool   opening = false;
+    bool   openingConstant = false;
+    std::string openBuffer;
+    size_t openPosition = 0;
 
     bool insert = true;
     bool dirty = false;
@@ -439,6 +452,14 @@ struct App {
 };
 static App g;
 
+static void updateDecimalMenu() {
+    if (!g.hwnd) return;
+    HMENU menu = GetMenu(g.hwnd);
+    if (menu) CheckMenuItem(menu, IDM_DECIMAL, MF_BYCOMMAND |
+        (g.showDecimalPoint ? MF_CHECKED : MF_UNCHECKED));
+}
+
+// --------------------------------- helpers --------------------------------
 // ====================================================================
 //  Helpers
 // ====================================================================
@@ -459,7 +480,7 @@ static std::string toU8(const std::wstring& w) {
         s.data(), n, nullptr, nullptr);
     return s;
 }
-static int digitX(int c) { return c + c / 5; }
+static int digitX(int c, bool decimalRow) { return c + c / 5 + ((g.showDecimalPoint && decimalRow && c >= 1) ? 1 : 0); }
 
 static uint64_t totalDigits() {
     return g.lazyMode ? g.blockReader.count() : (uint64_t)g.digits.size();
@@ -479,7 +500,7 @@ static void selRange(size_t& lo, size_t& hi) {
 static void createFont() {
     if (g.hFont) DeleteObject(g.hFont);
     LOGFONTW lf = {};
-    lf.lfHeight = -18;
+    lf.lfHeight = -16;
     lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfQuality = CLEARTYPE_QUALITY;
@@ -657,6 +678,10 @@ static void paint(HDC hdc, int w, int h) {
         for (int c = 0; c < DPR; ++c) {
             uint64_t idx = (uint64_t)start + (uint64_t)c;
             if (idx >= total) break;
+            if (buf == nullptr || idx < visStart || idx >= visStart + visLen) continue;
+            size_t local = (size_t)(idx - visStart);
+            int x = digitsPx + digitX(c, start == 0) * g.charW;
+            wchar_t ch[2] = { (wchar_t)(unsigned char)buf[local], 0 };
             if (buf == nullptr) continue;
             if (idx < visStart || idx >= visStart + visLen) continue;
 
@@ -669,6 +694,10 @@ static void paint(HDC hdc, int w, int h) {
             wchar_t ch[2] = { (wchar_t)(unsigned char)buf[idx - visStart], 0 };
             SetTextColor(hdc, inSel ? RGB(255, 255, 255) : RGB(220, 220, 220));
             TextOutW(hdc, x, y, ch, 1);
+            if (g.showDecimalPoint && idx == 0) {
+                const wchar_t dot = L'.';
+                TextOutW(hdc, x + g.charW, y, &dot, 1);
+            }
         }
     }
     DeleteObject(selBrush);
@@ -678,7 +707,7 @@ static void paint(HDC hdc, int w, int h) {
         if (curLine >= g.topLine && curLine < g.topLine + (size_t)rows) {
             int r = (int)(curLine - g.topLine);
             int c = (int)(g.cursor % DPR);
-            int x = digitsPx + digitX(c) * g.charW;
+            int x = digitsPx + digitX(c, curLine == 0) * g.charW;
             int y = gridTop + r * g.lineH;
             if (g.insert || (uint64_t)g.cursor >= total) {
                 RECT cur = { x, y, x + 2, y + g.charH };
@@ -768,7 +797,13 @@ static void paint(HDC hdc, int w, int h) {
             }
         }
         s += L"   |   ";
-        if (g.genState == App::GenState::Running) {
+        if (g.opening) {
+            s += L"[open] rendering ";
+            s += std::to_wstring(g.digits.size());
+            s += L" / ";
+            s += std::to_wstring(g.openBuffer.size());
+            s += L" digits...";
+        } else if (g.genState == App::GenState::Running) {
             s += L"[";
             s += toW(g.gen ? g.gen->name() : "gen");
             s += L"] computing ";
@@ -813,6 +848,10 @@ static void doNew() {
     g.blockReader.clearCache();
     g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
     g.lastConstantId = -1;
+    g.showDecimalPoint = false;
+    updateDecimalMenu();
+    g.opening = false; g.openingConstant = false; g.openBuffer.clear(); g.openPosition = 0;
+    KillTimer(g.hwnd, TIMER_OPEN);
     resetEditHistory();
     g.message = "New file";
     refreshTitle();
@@ -823,6 +862,9 @@ static void doNew() {
 static bool doSaveTo(const std::string& p) {
     try {
         std::vector<uint8_t> bytes;
+
+        if (g.lastConstantId >= 0 && g.showDecimalPoint) {
+            // fast path for freshly-generated pi / e
         if (g.mode == "auto" && g.lastConstantId >= 0) {
             dx::File f;
             f.kind = dx::Kind::Constant;
@@ -890,6 +932,35 @@ static bool doSaveAs() {
     return doSaveTo(toU8(fn));
 }
 
+static void startOpenReveal(std::string decoded, const dx::File& file, const std::string& path) {
+    KillTimer(g.hwnd, TIMER_GEN);
+    g.gen.reset();
+    g.genState = App::GenState::Idle;
+    g.pendingGen = 0;
+    g.file = file;
+    g.path = path;
+    g.digits.clear();
+    g.openBuffer = std::move(decoded);
+    g.openPosition = 0;
+    g.opening = true;
+    g.openingConstant = false;
+    g.lazyMode = false;
+    g.blockReader.clearCache();
+    g.cursor = 0;
+    g.topLine = 0;
+    g.dirty = false;
+    g.lastConstantId = -1;
+    g.showDecimalPoint = false;
+    updateDecimalMenu();
+    resetEditHistory();
+    refreshTitle();
+    updateScrollbar();
+    SetTimer(g.hwnd, TIMER_OPEN, 8, nullptr);
+    InvalidateRect(g.hwnd, nullptr, FALSE);
+}
+
+static void startStreamingGen(int genId, size_t n);
+
 static void doOpen() {
     wchar_t fn[MAX_PATH] = L"";
     OPENFILENAMEW ofn = {};
@@ -929,6 +1000,8 @@ static void doOpen() {
             g.path = p;
             g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
             g.lastConstantId = -1;
+            g.showDecimalPoint = false;
+            updateDecimalMenu();
             resetEditHistory();
             char buf[200];
             std::snprintf(buf, sizeof buf,
@@ -947,6 +1020,12 @@ static void doOpen() {
     auto parsed = dx::deserialize(bytes, &err);
     if (!parsed) {
         std::string txt(bytes.begin(), bytes.end());
+        while (!txt.empty() && (txt.back() == '\n' || txt.back() == '\r'))
+            txt.pop_back();
+        if (!txt.empty() && dx::isDigits(txt)) {
+            dx::File textFile = dx::encode(txt, g.mode);
+            startOpenReveal(std::move(txt), textFile, p);
+            return;
         try {
             std::string norm = dx::normalizeDigitStream(txt);
             if (!norm.empty()) {
@@ -969,13 +1048,30 @@ static void doOpen() {
         return;
     }
 
+    if (parsed->kind == dx::Kind::Constant && parsed->count > 0 && !parsed->payload.empty() &&
+        (parsed->payload[0] == 0 || parsed->payload[0] == 1)) {
+        const int genId = parsed->payload[0] == 0 ? IDM_GEN_PI : IDM_GEN_E;
+        g.file = *parsed;
+        g.path = p;
+        g.openingConstant = true;
+        startStreamingGen(genId, (size_t)parsed->count);
+        g.file = *parsed;
+        g.path = p;
+        g.dirty = false;
+        g.showDecimalPoint = true;
+        updateDecimalMenu();
+        g.message = "Opening constant file: calculating and rendering digits...";
+        refreshTitle();
     g.lazyMode = false;
     g.file = *parsed;
     if (g.file.kind == dx::Kind::Constant) {
         g.message = "Materializing constant digits...";
         InvalidateRect(g.hwnd, nullptr, FALSE);
-        UpdateWindow(g.hwnd);
+        return;
     }
+
+    std::string decoded = dx::materialize(*parsed);
+    startOpenReveal(std::move(decoded), *parsed, p);
     g.digits = dx::materialize(g.file);
     g.path = p;
     g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
@@ -1037,6 +1133,8 @@ static void startStreamingGen(int k, size_t n) {
     g.cursor = 0; g.anchor = 0; g.topLine = 0;
     g.dirty = true;
     g.lastConstantId = -1;
+    g.showDecimalPoint = true;
+    updateDecimalMenu();
     resetEditHistory();
 
     g.gen = std::move(gen);
@@ -1301,6 +1399,9 @@ static HMENU buildMenu() {
     AppendMenuW(codec, MF_STRING, IDM_MODE_CONSTANT, L"&Constant");
     AppendMenuW(codec, MF_STRING, IDM_MODE_BLOCKED, L"&Blocked (lazy)");
 
+    HMENU view = CreatePopupMenu();
+    AppendMenuW(view, MF_STRING, IDM_DECIMAL, L"Show decimal point");
+
     HMENU help = CreatePopupMenu();
     AppendMenuW(help, MF_STRING, IDM_INFO, L"&Info");
     AppendMenuW(help, MF_STRING, IDM_ABOUT, L"&About");
@@ -1310,6 +1411,8 @@ static HMENU buildMenu() {
     AppendMenuW(root, MF_POPUP, (UINT_PTR)edit, L"&Edit");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)gen, L"&Generate");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)codec, L"&Codec");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)view,  L"&View");
+    AppendMenuW(root, MF_POPUP, (UINT_PTR)help,  L"&Help");
     AppendMenuW(root, MF_POPUP, (UINT_PTR)help, L"&Help");
     return root;
 }
@@ -1390,6 +1493,41 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 stable = g.gen->step(GEN_ITER_PER_CHK);
                 if (g.gen->done()) break;
             }
+            if (wp == TIMER_OPEN && g.opening) {
+                const size_t chunk = 4096;
+                const size_t remaining = g.openBuffer.size() - g.openPosition;
+                const size_t take = (std::min)(chunk, remaining);
+                if (take) {
+                    g.digits.append(g.openBuffer, g.openPosition, take);
+                    g.openPosition += take;
+                    g.cursor = g.digits.size();
+                    ensureCursorVisible();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                if (g.openPosition >= g.openBuffer.size()) {
+                    KillTimer(hwnd, TIMER_OPEN);
+                    g.opening = false;
+                    g.dirty = false;
+                    g.message = "Opened " + std::to_string(g.digits.size()) +
+                                " digits (" + dx::kindName(g.file.kind) + ")";
+                    g.openBuffer.clear();
+                    g.openPosition = 0;
+                    refreshTitle();
+                    ensureCursorVisible();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
+            }
+            if (wp == TIMER_GEN && g.genState == App::GenState::Running && g.gen) {
+                DWORD start = GetTickCount();
+                size_t stable = g.genStable;
+                while (GetTickCount() - start < GEN_SLICE_MS) {
+                    stable = g.gen->step(GEN_ITER_PER_CHK);
+                    if (g.gen->done()) break;
+                }
+                if (g.gen->done()) stable = g.gen->target();
+                if (stable > g.genTarget) stable = g.genTarget;
+                g.genStable = stable;
             if (g.gen->done()) stable = g.gen->target();
             if (stable > g.genTarget) stable = g.genTarget;
             g.genStable = stable;
@@ -1403,6 +1541,26 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             InvalidateRect(hwnd, nullptr, FALSE);
 
+                if (g.gen->done()) {
+                    KillTimer(hwnd, TIMER_GEN);
+                    g.digits = g.gen->digits(g.gen->target());
+                    g.cursor = g.digits.size();
+                    g.dirty = !g.openingConstant;
+                    g.lastConstantId = (g.pendingGen == IDM_GEN_PI) ? 0 :
+                                       (g.pendingGen == IDM_GEN_E)  ? 1 : -1;
+                    g.pendingGen = 0;
+                    g.genState = App::GenState::Idle;
+                    g.gen.reset();
+                    if (g.openingConstant) {
+                        g.openingConstant = false;
+                        g.message = "Opened " + std::to_string(g.digits.size()) +
+                                    " digits (" + dx::kindName(g.file.kind) + ")";
+                        refreshTitle();
+                    }
+                    ensureCursorVisible();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
             if (g.gen->done()) {
                 KillTimer(hwnd, TIMER_GEN);
                 g.digits = g.gen->digits(g.gen->target());
@@ -1538,6 +1696,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             size_t start = line * DPR;
             int x = mx - 8;
             int c = 0;
+            while (c < DPR - 1 && digitX(c + 1, line == 0) * g.charW <= x) c++;
             if (x > 0) {
                 while (c < DPR - 1 && digitX(c + 1) * g.charW <= x) c++;
             }
@@ -1553,6 +1712,35 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
+
+        case WM_KEYDOWN: {
+            if (g.bar != App::Bar::None) {
+                if (wp == VK_ESCAPE) { hideBar(); return 0; }
+                if (wp == VK_RETURN) { commitBar(); return 0; }
+                if (wp == VK_BACK) {
+                    if (!g.barText.empty()) g.barText.pop_back();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+                return 0;
+            }
+
+            if (g.opening) return 0;
+
+            if (g.genState == App::GenState::Running) {
+                if (wp == VK_ESCAPE) {
+                    KillTimer(hwnd, TIMER_GEN);
+                    g.genState = App::GenState::Idle;
+                    g.gen.reset();
+                    g.openingConstant = false;
+                    g.showDecimalPoint = false;
+                    updateDecimalMenu();
+                    g.genStable = 0;
+                    g.genTarget = 0;
+                    g.pendingGen = 0;
+                    g.message = "Generation cancelled";
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
         return 0;
 
     case WM_CAPTURECHANGED:
@@ -1666,6 +1854,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     g.digits.erase(lo, hi - lo);
                     g.cursor = lo; g.anchor = lo;
                 }
+                return 0;
+            }
+            if (g.opening || g.genState == App::GenState::Running) return 0;
+            if (wp >= '0' && wp <= '9') {
+                if (totalDigits() >= MAX_BUFFER) {
+                    g.message = "Buffer size limit reached";
+                    return 0;
                 else {
                     g.digits.erase(g.digits.begin() + (ptrdiff_t)(g.cursor - 1));
                     g.cursor--; g.anchor = g.cursor;
@@ -1743,6 +1938,100 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
 
+        case WM_COMMAND: {
+            int id = LOWORD(wp);
+            if (g.opening) {
+                if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
+            if (g.genState == App::GenState::Running) {
+                if (id == IDM_EXIT) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
+            switch (id) {
+                case IDM_NEW:    doNew(); break;
+                case IDM_OPEN:   doOpen(); break;
+                case IDM_SAVE:
+                    if (g.lazyMode) { g.message = "Save: materializing..."; UpdateWindow(hwnd);
+                                      ensureEditable(); }
+                    if (g.path.empty()) doSaveAs();
+                    else doSaveTo(g.path);
+                    break;
+                case IDM_SAVEAS:
+                    if (g.lazyMode) { ensureEditable(); }
+                    doSaveAs();
+                    break;
+                case IDM_EXIT:   PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
+
+                case IDM_UNDO:  doUndo(); break;
+                case IDM_REDO:  doRedo(); break;
+                case IDM_COPY:  doCopyAll(); break;
+                case IDM_PASTE: doPaste(); break;
+
+                case IDM_FIND:     showBar(App::Bar::Find, "Find: ", g.lastFind); break;
+                case IDM_FINDNEXT: findNextFrom(g.cursor + 1); break;
+                case IDM_JUMP:     showBar(App::Bar::Jump, "Jump to offset: "); break;
+
+                case IDM_GEN_PI:
+                case IDM_GEN_E:
+                case IDM_GEN_LCG:
+                case IDM_GEN_PATTERN:
+                    g.pendingGen = id;
+                    g.pendingGenCount = 0;
+                    showBar(App::Bar::GenCount, "Count: ", "100000");
+                    break;
+
+                case IDM_INFO: {
+                    char buf[640];
+                    std::snprintf(buf, sizeof buf,
+                        "lazy=%s\ncodec=%s\n"
+                        "total digits=%llu\npayload=%zu B\nmode=%s\n"
+                        "cursor=%zu (0..%llu)\nconstant-id=%d\n"
+                        "cache blocks=%zu / %u\nstate=%s",
+                        g.lazyMode ? "yes" : "no",
+                        dx::kindName(g.file.kind),
+                        (unsigned long long)totalDigits(),
+                        g.file.payload.size(), g.mode.c_str(),
+                        g.cursor, (unsigned long long)totalDigits(),
+                        g.lastConstantId,
+                        g.lazyMode ? g.blockReader.cachedBlockCount() : (size_t)0,
+                        g.lazyMode ? g.blockReader.blockCount() : 0u,
+                        g.dirty ? "modified" : "saved");
+                    g.message = "Info shown";
+                    MessageBoxA(hwnd, buf, "DX Studio - Info",
+                                MB_OK | MB_ICONINFORMATION);
+                    break;
+                }
+                case IDM_ABOUT:
+                    MessageBoxW(hwnd,
+                        L"DX Studio — DXFS editor\n\n"
+                        L"Blocked (lazy) format: opens with only a few KB of RAM,\n"
+                        L"decompressing only the digits that are on screen.\n\n"
+                        L"File > Codec > Blocked  forces saving as .dx blocked format.\n"
+                        L"Editing a lazy file materializes it into RAM.\n\n"
+                        L"Ctrl+Z / Ctrl+Y  undo / redo\n"
+                        L"Ctrl+C / Ctrl+V  copy all / paste\n"
+                        L"Ctrl+O / Ctrl+S  open / save\n"
+                        L"Ctrl+F / F3      find / find next\n"
+                        L"Ctrl+G           jump to offset\n"
+                        L"Ctrl+Home / End  file start / end\n"
+                        L"Ins              toggle insert / overwrite",
+                        L"About DX Studio", MB_OK | MB_ICONINFORMATION);
+                    break;
+
+                case IDM_MODE_AUTO:     g.mode = "auto";     g.message = "mode=auto";     break;
+                case IDM_MODE_PACKED:   g.mode = "packed";   g.message = "mode=packed";   break;
+                case IDM_MODE_RLE:      g.mode = "rle";      g.message = "mode=rle";      break;
+                case IDM_MODE_PATTERN:  g.mode = "pattern";  g.message = "mode=pattern";  break;
+                case IDM_MODE_CONSTANT: g.mode = "constant"; g.message = "mode=constant"; break;
+                case IDM_MODE_BLOCKED:  g.mode = "blocked";  g.message = "mode=blocked";  break;
+                case IDM_DECIMAL:
+                    g.showDecimalPoint = !g.showDecimalPoint;
+                    updateDecimalMenu();
+                    g.message = g.showDecimalPoint ? "Decimal point shown after first digit" : "Decimal point hidden";
+                    break;
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
     case WM_COMMAND: {
         int id = LOWORD(wp);
         if (g.genState == App::GenState::Running) {
@@ -1832,6 +2121,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (MessageBoxW(hwnd, L"A generation is running. Cancel and quit?",
                 L"DX Studio", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
             KillTimer(hwnd, TIMER_GEN);
+            KillTimer(hwnd, TIMER_OPEN);
+            if (g.hFont) DeleteObject(g.hFont);
+            PostQuitMessage(0);
+            return 0;
             g.genState = App::GenState::Idle;
             g.gen.reset();
         }
