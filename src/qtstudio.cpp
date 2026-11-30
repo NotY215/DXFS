@@ -17,6 +17,7 @@
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QTimer>
+#include <QToolBar>
 #include <QFutureWatcher>
 #include <QInputDialog>
 #include <QLabel>
@@ -156,7 +157,7 @@ protected:
         if (event->button() == Qt::LeftButton) {
             const QFontMetrics fm(font());
             const int lineHeight = fm.height() + 7;
-            const int row = verticalScrollBar()->value() + std::max(0, (event->position().y() - 16) / lineHeight);
+            const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
             const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
             cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
             viewport()->update();
@@ -281,7 +282,7 @@ private:
 
         view_ = new DigitView;
         view_->setOnChange([this] {
-            countLabel_->setText(QString::number(view_->digits().size()));
+            countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
             codecLabel_->setText("Modified");
         });
         root->addWidget(view_, 1);
@@ -431,7 +432,7 @@ private:
             if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) != qint64(bytes.size()))
                 throw std::runtime_error(file.errorString().toStdString());
             if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
-            return QString("Saved %1 bytes using %2").arg(bytes.size()).arg(dx::kindName(encoded.kind));
+            return QString("Saved %1 bytes using %2").arg(qulonglong(bytes.size())).arg(dx::kindName(encoded.kind));
         }));
     }
 
@@ -447,7 +448,7 @@ private:
             const QByteArray bytes = digits.toUtf8();
             if (file.write(bytes) != bytes.size()) throw std::runtime_error(file.errorString().toStdString());
             if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
-            return QString("Exported %1 digits").arg(digits.size());
+            return QString("Exported %1 digits").arg(qlonglong(digits.size()));
         }));
     }
 };
