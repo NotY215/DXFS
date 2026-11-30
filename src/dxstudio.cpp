@@ -585,7 +585,7 @@ static void measureFont() {
 static int gridRowsVisible() {
     int statusH = g.lineH + 4;
     int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
-    int gridTop = 6;
+    int gridTop = 40;
     int gridBottom = g.clientH - statusH - barH - 4;
     int rows = (gridBottom - gridTop) / g.lineH;
     return rows > 0 ? rows : 1;
@@ -687,7 +687,7 @@ static void paint(HDC hdc, int w, int h) {
 
     int statusH = g.lineH + 4;
     int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
-    int gridTop = 6;
+    int gridTop = 40;
     int gridBottom = h - statusH - barH - 4;
     int rows = (gridBottom - gridTop) / g.lineH;
     if (rows < 1) rows = 1;
@@ -951,19 +951,27 @@ static bool doSaveTo(const std::string& p) {
 }
 
 static void showBenchmarkReport(const std::string& report) {
-    HWND w = CreateWindowExW(WS_EX_APPWINDOW, L"EDIT", L"DXFS Benchmark Report",
-        WS_OVERLAPPEDWINDOW | WS_VISIBLE | ES_MULTILINE | ES_READONLY |
-        WS_VSCROLL | WS_HSCROLL | ES_AUTOVSCROLL | ES_AUTOHSCROLL,
-        CW_USEDEFAULT, CW_USEDEFAULT, 900, 720, g.hwnd, nullptr,
+    HWND w = CreateWindowExW(WS_EX_APPWINDOW, L"STATIC", L"DXFS Benchmark Report",
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+        CW_USEDEFAULT, CW_USEDEFAULT, 920, 740, g.hwnd, nullptr,
         GetModuleHandleW(nullptr), nullptr);
     if (!w) {
         MessageBoxW(g.hwnd, L"Could not create the benchmark report window.",
             L"DXFS Benchmark", MB_OK | MB_ICONERROR);
         return;
     }
-    SetWindowTextW(w, L"DXFS Benchmark Report");
-    SetWindowTextA(w, report.c_str());
-    SendMessageW(w, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
+    HWND edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+        WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY |
+        WS_VSCROLL | WS_HSCROLL | ES_AUTOVSCROLL | ES_AUTOHSCROLL,
+        8, 8, 888, 680, w, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!edit) {
+        DestroyWindow(w);
+        MessageBoxW(g.hwnd, L"Could not create the report text view.",
+            L"DXFS Benchmark", MB_OK | MB_ICONERROR);
+        return;
+    }
+    SetWindowTextA(edit, report.c_str());
+    SendMessageW(edit, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
     ShowWindow(w, SW_SHOW);
     UpdateWindow(w);
 }
@@ -1787,7 +1795,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int mx = GET_X_LPARAM(lp), my = GET_Y_LPARAM(lp);
             int statusH = g.lineH + 4;
             int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
-            int gridTop = 6;
+            int gridTop = 40;
             int gridBottom = g.clientH - statusH - barH - 4;
             if (my < gridTop) my = gridTop;
             if (my >= gridBottom) my = gridBottom - 1;
@@ -1823,7 +1831,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         int my = GET_Y_LPARAM(lp);
         int statusH = g.lineH + 4;
         int barH = (g.bar != App::Bar::None) ? g.lineH + 8 : 0;
-        int gridTop = 6;
+        int gridTop = 40;
         int gridBottom = g.clientH - statusH - barH - 4;
         if (my < gridTop || my >= gridBottom) return 0;
         int r = (my - gridTop) / g.lineH;
