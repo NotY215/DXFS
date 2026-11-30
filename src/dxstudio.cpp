@@ -437,6 +437,7 @@ struct App {
     size_t genStable = 0;
     size_t genRendered = 0;
     bool opening = false;
+    bool openingConstant = false;
     std::string openBuffer;
     size_t openPosition = 0;
     std::shared_ptr<std::atomic_bool> openAlive;
