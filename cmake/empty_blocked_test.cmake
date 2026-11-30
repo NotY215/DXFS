@@ -1,0 +1,25 @@
+if(NOT DEFINED DXTOOL)
+    message(FATAL_ERROR "DXTOOL not set")
+endif()
+if(NOT DEFINED WORKDIR)
+    set(WORKDIR "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+file(MAKE_DIRECTORY "${WORKDIR}")
+file(WRITE "${WORKDIR}/empty.txt" "")
+execute_process(
+    COMMAND "${DXTOOL}" pack "${WORKDIR}/empty.txt" "${WORKDIR}/empty_blocked.dx" --mode blocked
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "Empty blocked pack failed: ${out}${err}")
+endif()
+execute_process(
+    COMMAND "${DXTOOL}" unpack "${WORKDIR}/empty_blocked.dx" "${WORKDIR}/empty_out.txt"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "Empty blocked unpack failed: ${out}${err}")
+endif()
+file(SIZE "${WORKDIR}/empty_out.txt" actual_size)
+if(NOT actual_size EQUAL 0)
+    message(FATAL_ERROR "Empty blocked round-trip produced ${actual_size} bytes")
+endif()
+message(STATUS "empty_blocked_roundtrip OK")
