@@ -23,6 +23,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <fstream>
 #include <thread>
