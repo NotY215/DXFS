@@ -790,11 +790,8 @@ private:
     QPushButton* stopButton_ = nullptr;
     QCheckBox* decimalCheck_ = nullptr;
     QTimer revealTimer_;
-    QString revealBuffer_;
-    qsizetype revealPosition_ = 0;
     bool dirty_ = false;
     bool generationActive_ = false;
-    bool discardGenerationResult_ = false;
     int lastGeneratorId_ = -1;
     QString compressionMode_ = "auto";
     std::unique_ptr<SeriesGen> generator_;
@@ -1023,7 +1020,7 @@ private:
         dirty_ = false;
         setWindowTitle("DX Studio");
         fileLabel_->setText("Untitled");
-        countLabel_->setText("0");
+        countLabel_->setText("pos 1 / 0 • INS");
         codecLabel_->setText("New document");
         progressText_->setText("New file • 0 digits");
         progressBar_->setValue(0);
