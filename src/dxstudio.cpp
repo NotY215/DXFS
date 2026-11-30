@@ -887,7 +887,7 @@ static void doNew() {
 static bool doSaveTo(const std::string& p) {
     try {
         std::vector<uint8_t> bytes;
-        if (g.mode == "auto" && g.lastConstantId >= 0) {
+        if (g.mode == "auto" && g.lastConstantId >= 0 && g.digits.find('.') == std::string::npos) {
             dx::File f;
             f.kind = dx::Kind::Constant;
             f.count = g.digits.size();
@@ -1025,6 +1025,7 @@ static void startStreamingGen(int k, size_t n) {
     if (!gen) { g.message = "Unknown generator"; return; }
 
     g.digits.clear();
+    g.digits.reserve(n);
     g.lazyMode = false;
     g.blockReader.clearCache();
     g.cursor = 0; g.anchor = 0; g.topLine = 0;
@@ -1035,6 +1036,7 @@ static void startStreamingGen(int k, size_t n) {
     g.gen = std::move(gen);
     g.genTarget = n;
     g.genStable = 0;
+    g.genRendered = 0;
     g.genState = App::GenState::Running;
     g.pendingGen = k;
 
@@ -1370,6 +1372,55 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
 
+    case WM_OPEN_READY: {
+        std::unique_ptr<OpenResult> result(reinterpret_cast<OpenResult*>(lp));
+        if (!result) return 0;
+        if (!result->error.empty()) {
+            g.opening = false;
+            g.openBuffer.clear();
+            g.message = "Open error: " + result->error;
+            refreshTitle();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        g.path = result->path;
+        g.file = result->file;
+        g.cursor = 0; g.anchor = 0; g.topLine = 0;
+        g.dirty = false;
+        g.lastConstantId = (g.file.kind == dx::Kind::Constant && !g.file.payload.empty())
+            ? (int)g.file.payload[0] : -1;
+        resetEditHistory();
+        if (result->lazy) {
+            g.blockReader = std::move(result->blockReader);
+            g.digits.clear();
+            g.lazyMode = true;
+            g.opening = false;
+            g.message = "Opened DXF2 lazy: " + std::to_string(g.blockReader.count()) +
+                " chars in " + std::to_string(g.blockReader.blockCount()) + " blocks";
+            refreshTitle();
+            ensureCursorVisible();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        g.lazyMode = false;
+        g.blockReader.clearCache();
+        g.openBuffer = std::move(result->digits);
+        g.openPosition = 0;
+        g.digits.clear();
+        g.digits.reserve(g.openBuffer.size());
+        g.opening = true;
+        if (g.openBuffer.empty()) {
+            g.opening = false;
+            g.message = "Opened empty file";
+            refreshTitle();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        } else {
+            g.message = "Rendering decoded digits...";
+            SetTimer(hwnd, TIMER_OPEN, 1, nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_TIMER:
         if (wp == TIMER_CARET) {
             g.cursorVisible = !g.cursorVisible;
