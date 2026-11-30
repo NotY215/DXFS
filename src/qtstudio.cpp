@@ -427,7 +427,9 @@ struct Zeta3Gen : SeriesGen {
 class DigitView final : public QAbstractScrollArea {
 public:
     explicit DigitView(QWidget* parent = nullptr) : QAbstractScrollArea(parent) {
-        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        QFont editorFont("Consolas", 14);
+        editorFont.setStyleHint(QFont::Monospace);
+        setFont(editorFont);
         setFrameShape(QFrame::NoFrame);
         setFocusPolicy(Qt::StrongFocus);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -603,7 +605,7 @@ protected:
 
     void paintEvent(QPaintEvent*) override {
         QPainter painter(viewport());
-        painter.fillRect(viewport()->rect(), QColor("#0b1020"));
+        painter.fillRect(viewport()->rect(), QColor("#181a1e"));
 
         const QFontMetrics fm(font());
         const int lineHeight = fm.height() + 7;
@@ -617,7 +619,7 @@ protected:
             const qsizetype start = qsizetype(firstRow + r) * DigitsPerRow;
             if (start >= digits_.size()) break;
             const int y = top + r * lineHeight;
-            painter.setPen(QColor("#596780"));
+            painter.setPen(QColor("#858b96"));
             painter.drawText(4, y + fm.ascent(), QString("%1").arg(firstRow + r + 1, 6, 10, QLatin1Char('0')));
             const qsizetype count = std::min<qsizetype>(DigitsPerRow, digits_.size() - start);
 
@@ -635,14 +637,14 @@ protected:
                 const qsizetype sb = std::min(selHi, start + count) - start;
                 const int sx = left + fm.horizontalAdvance(digits_.mid(int(start), int(sa)));
                 const int sw = fm.horizontalAdvance(digits_.mid(int(start + sa), int(sb - sa)));
-                painter.fillRect(QRect(sx, y, sw, lineHeight), QColor("#315b88"));
+                painter.fillRect(QRect(sx, y, sw, lineHeight), QColor("#005aaa"));
             }
-            painter.setPen(QColor("#dbe7ff"));
+            painter.setPen(QColor("#dcdcdc"));
             painter.drawText(left, y + fm.ascent(), digits_.mid(int(start), int(count)));
             if (cursor_ >= start && cursor_ < start + count) {
                 const int col = int(cursor_ - start);
                 const int caretX = left + fm.horizontalAdvance(digits_.mid(int(start), col));
-                painter.setPen(QPen(QColor("#78b4ff"), 2));
+                painter.setPen(QPen(QColor("#f0f0f0"), 2));
                 painter.drawLine(caretX, y + 2, caretX, y + lineHeight - 2);
             }
         }
@@ -714,6 +716,8 @@ private:
     QFutureWatcher<QString> actionWatcher_;
 
     void buildUi() {
+        search_ = new QLineEdit(this);
+        search_->hide();
         view_ = new DigitView(this);
         view_->setOnChange([this] {
             dirty_ = true;
@@ -883,23 +887,21 @@ private:
 
     void applyTheme() {
         setStyleSheet(R"(
-            QMainWindow, QWidget { background:#0b1020; color:#e5edff; }
-            QMenuBar { background:#10182b; padding:7px; border-bottom:1px solid #24324d; }
-            QMenuBar::item { padding:7px 12px; border-radius:6px; }
-            QMenuBar::item:selected, QMenu::item:selected { background:#243c61; }
-            QMenu { background:#111b30; border:1px solid #2b3c5b; padding:6px; }
-            QMenu::item { padding:7px 24px; }
-            QToolBar { background:#10182b; border:0; border-bottom:1px solid #24324d; spacing:8px; padding:8px 14px; }
-            QToolButton, QPushButton { background:#182640; border:1px solid #304565; border-radius:8px; padding:8px 13px; color:#e8f0ff; }
-            QToolButton:hover, QPushButton:hover { background:#25436b; border-color:#5c8bc9; }
-            QLineEdit { background:#111b30; border:1px solid #304565; border-radius:8px; padding:9px 12px; selection-background-color:#3979c8; }
-            QFrame#infoCard { background:#111b30; border:1px solid #263956; border-radius:12px; }
-            QLabel#cardHeading { color:#8194b4; font-size:10px; font-weight:700; letter-spacing:1px; }
-            QLabel#cardValue { color:#e7efff; font-size:16px; font-weight:600; }
-            QStatusBar { background:#10182b; color:#9eacc5; border-top:1px solid #24324d; }
-            QScrollBar:vertical { background:#0e1728; width:12px; margin:2px; }
-            QScrollBar::handle:vertical { background:#344b6d; border-radius:5px; min-height:30px; }
-            QScrollBar::handle:vertical:hover { background:#5279aa; }
+            QMainWindow, QWidget { background:#181a1e; color:#dedede; }
+            QMenuBar { background:#2d3038; color:#e5e5e5; padding:3px 5px; border-bottom:1px solid #41454e; }
+            QMenuBar::item { padding:5px 10px; }
+            QMenuBar::item:selected, QMenu::item:selected { background:#005a9e; }
+            QMenu { background:#25282e; border:1px solid #454a54; padding:4px; }
+            QMenu::item { padding:6px 24px; }
+            QPushButton { background:#303640; border:1px solid #505966; border-radius:3px; padding:4px 10px; color:#eeeeee; }
+            QPushButton:hover { background:#3d4652; border-color:#6e879f; }
+            QStatusBar { background:#2d3038; color:#c7cbd2; border-top:1px solid #41454e; }
+            QProgressBar { background:#202329; border:1px solid #555b65; height:8px; }
+            QProgressBar::chunk { background:#1683c7; }
+            QCheckBox { color:#dedede; spacing:5px; }
+            QScrollBar:vertical { background:#202329; width:12px; margin:0; }
+            QScrollBar::handle:vertical { background:#555d68; min-height:28px; }
+            QScrollBar::handle:vertical:hover { background:#788493; }
         )");
     }
 
