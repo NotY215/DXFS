@@ -59,6 +59,7 @@ struct LoadedDocument {
     QString digits;
     std::shared_ptr<dx::BlockReader> lazyReader;
     uint64_t count = 0;
+    int generatorId = -1;
 };
 
 LoadedDocument readDxFile(const QString& path) {
@@ -83,6 +84,8 @@ LoadedDocument readDxFile(const QString& path) {
         auto decoded = dx::deserialize(bytes, &error);
         if (!decoded) throw std::runtime_error(error);
         digits = dx::materialize(*decoded);
+        if (decoded->kind == dx::Kind::Constant && !decoded->payload.empty())
+            document.generatorId = int(decoded->payload.front());
     } else {
         digits = dx::normalizeDigitStream(std::string(raw.constData(), size_t(raw.size())));
         if (digits.empty() && !raw.isEmpty())
@@ -466,6 +469,8 @@ public:
     }
     bool isLazy() const { return bool(lazyReader_); }
     bool insertMode() const { return insertMode_; }
+    uint64_t cursorPosition() const { return uint64_t(cursor_) + 1; }
+    void setOnStateChange(std::function<void()> callback) { onStateChange_ = std::move(callback); }
     uint64_t totalCount() const { return lazyReader_ ? lazyCount_ : uint64_t(digits_.size()); }
     QString materializeAll() const {
         if (!lazyReader_) return digits_;
@@ -529,7 +534,7 @@ protected:
                 case Qt::Key_PageDown: cursor_ = std::min<qsizetype>(qsizetype(totalCount()), cursor_ + qsizetype(verticalScrollBar()->pageStep()) * DigitsPerRow); break;
                 default: QAbstractScrollArea::keyPressEvent(event); return;
             }
-            anchor_ = cursor_; ensureCursorVisible(); viewport()->update(); event->accept(); return;
+            anchor_ = cursor_; ensureCursorVisible(); if (onStateChange_) onStateChange_(); viewport()->update(); event->accept(); return;
         }
         const auto mods = event->modifiers();
         if (mods.testFlag(Qt::ControlModifier)) {
@@ -576,6 +581,7 @@ protected:
         if (!changedText && !shift) anchor_ = cursor_;
         else if (!changedText && shift && oldCursor == anchor_) anchor_ = oldCursor;
         ensureCursorVisible();
+        if (onStateChange_) onStateChange_();
         viewport()->update();
         event->accept();
     }
@@ -620,6 +626,7 @@ protected:
             const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
             cursor_ = qsizetype(std::min<uint64_t>(totalCount(), uint64_t(row) * DigitsPerRow + uint64_t(std::min(col, DigitsPerRow))));
             anchor_ = cursor_;
+            if (onStateChange_) onStateChange_();
             viewport()->update();
             setFocus();
         }
@@ -633,6 +640,7 @@ protected:
             const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
             const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
             cursor_ = qsizetype(std::min<uint64_t>(totalCount(), uint64_t(row) * DigitsPerRow + uint64_t(std::min(col, DigitsPerRow))));
+            if (onStateChange_) onStateChange_();
             viewport()->update();
         }
         QAbstractScrollArea::mouseMoveEvent(event);
@@ -703,6 +711,7 @@ private:
     QStringList undoStack_;
     QStringList redoStack_;
     std::function<void()> onChange_;
+    std::function<void()> onStateChange_;
     qsizetype matchStart_ = -1;
     qsizetype matchLength_ = 0;
 
@@ -766,6 +775,9 @@ private:
         search_ = new QLineEdit(this);
         search_->hide();
         view_ = new DigitView(this);
+        view_->setOnStateChange([this] {
+            countLabel_->setText(QString("pos %1 / %2 • %3").arg(qulonglong(view_->cursorPosition())).arg(qulonglong(view_->totalCount())).arg(view_->insertMode() ? "INS" : "OVR"));
+        });
         view_->setOnChange([this] {
             dirty_ = true;
             lastGeneratorId_ = -1;
@@ -869,10 +881,10 @@ private:
                 const LoadedDocument document = openWatcher_.result();
                 if (document.lazyReader) view_->setLazyReader(document.lazyReader, document.count);
                 else view_->setDigits(document.digits);
-                lastGeneratorId_ = -1;
+                lastGeneratorId_ = document.generatorId;
                 dirty_ = false;
                 setWindowTitle("DX Studio");
-                countLabel_->setText(QString("%1 digits").arg(qulonglong(view_->totalCount())));
+                countLabel_->setText(QString("pos 1 / %1 • INS").arg(qulonglong(view_->totalCount())));
                 fileLabel_->setText(QFileInfo(currentPath_).fileName());
                 codecLabel_->setText(document.lazyReader ? "Blocked • lazy view" : "Decoded / ready");
                 progressText_->setText(document.lazyReader ? "Viewport blocks loaded on demand" : "Loaded");
