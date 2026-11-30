@@ -66,8 +66,6 @@ LoadedDocument readDxFile(const QString& path) {
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error(file.errorString().toStdString());
     const QByteArray raw = file.readAll();
-    if (raw.size() < 4)
-        throw std::runtime_error("File is too small to be a DXFS container.");
     std::vector<uint8_t> bytes(raw.begin(), raw.end());
     LoadedDocument document;
     if (raw.startsWith("DXF2")) {
@@ -80,6 +78,7 @@ LoadedDocument readDxFile(const QString& path) {
     }
     std::string digits;
     if (raw.startsWith("DXF1")) {
+        if (raw.size() < 4) throw std::runtime_error("Truncated DXFS container.");
         std::string error;
         auto decoded = dx::deserialize(bytes, &error);
         if (!decoded) throw std::runtime_error(error);
@@ -475,7 +474,7 @@ public:
     void appendDigits(const QString& chunk) { digits_ += chunk; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); viewport()->update(); }
     void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
 
-    void selectAll() { anchor_ = 0; cursor_ = digits_.size(); viewport()->update(); }
+    void selectAll() { if (lazyReader_) return; anchor_ = 0; cursor_ = digits_.size(); viewport()->update(); }
     void copySelection() const {
         if (anchor_ != cursor_) QApplication::clipboard()->setText(digits_.mid(int(std::min(anchor_, cursor_)), int(std::abs(cursor_ - anchor_))));
     }
@@ -633,7 +632,7 @@ protected:
             const int lineHeight = fm.height() + 7;
             const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
             const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
-            cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
+            cursor_ = qsizetype(std::min<uint64_t>(totalCount(), uint64_t(row) * DigitsPerRow + uint64_t(std::min(col, DigitsPerRow))));
             viewport()->update();
         }
         QAbstractScrollArea::mouseMoveEvent(event);
