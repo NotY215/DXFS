@@ -1427,6 +1427,28 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
+        if (wp == TIMER_OPEN && g.opening && !g.openBuffer.empty()) {
+            const size_t remaining = g.openBuffer.size() - g.openPosition;
+            const size_t take = (std::min)(OPEN_RENDER_STEP, remaining);
+            g.digits.append(g.openBuffer, g.openPosition, take);
+            g.openPosition += take;
+            updateScrollbar();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (g.openPosition >= g.openBuffer.size()) {
+                KillTimer(hwnd, TIMER_OPEN);
+                g.openBuffer.clear();
+                g.openPosition = 0;
+                g.opening = false;
+                g.dirty = false;
+                g.cursor = 0; g.anchor = 0; g.topLine = 0;
+                g.message = "Opened " + std::to_string(g.digits.size()) +
+                    " chars (" + dx::kindName(g.file.kind) + ")";
+                refreshTitle();
+                ensureCursorVisible();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
         if (wp == TIMER_GEN && g.genState == App::GenState::Running && g.gen) {
             DWORD start = GetTickCount();
             size_t stable = g.genStable;
@@ -1438,16 +1460,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (stable > g.genTarget) stable = g.genTarget;
             g.genStable = stable;
 
-            if (stable > 0) {
-                g.digits = g.gen->digits(stable);
+            const bool finished = g.gen->done();
+            if (stable > 0 && (finished || stable >= g.genRendered + GEN_RENDER_STEP)) {
+                std::string snapshot = g.gen->digits(stable);
+                g.digits.swap(snapshot);
+                g.genRendered = stable;
                 g.cursor = g.digits.size();
                 g.anchor = g.cursor;
                 g.cursorVisible = true;
                 ensureCursorVisible();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else {
+                InvalidateRect(hwnd, nullptr, FALSE);
             }
-            InvalidateRect(hwnd, nullptr, FALSE);
 
-            if (g.gen->done()) {
+            if (finished) {
                 KillTimer(hwnd, TIMER_GEN);
                 g.digits = g.gen->digits(g.gen->target());
                 g.cursor = g.digits.size();
