@@ -368,6 +368,10 @@ private:
                 QMessageBox::critical(this, "Open failed", e.what());
             }
             busyLabel_->setVisible(false);
+            if (generationActive_) {
+                revealBuffer_ = view_->digits();
+                // The worker result is retrieved below by the generator completion path.
+            }
         });
 
         connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
@@ -443,15 +447,86 @@ private:
         if (!path.isEmpty()) openPath(path);
     }
 
+    bool confirmUnsaved() {
+        if (!dirty_) return true;
+        const auto answer = QMessageBox::question(this, "Unsaved changes",
+            "This document has unsaved changes. Do you want to save them?",
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+        if (answer == QMessageBox::Cancel) return false;
+        if (answer == QMessageBox::Yes) { saveDx(); return !dirty_; }
+        return true;
+    }
+
+    void newFile() {
+        if (!confirmUnsaved()) return;
+        currentPath_.clear();
+        view_->setDigits(QString());
+        dirty_ = false;
+        setWindowTitle("DX Studio");
+        fileLabel_->setText("Untitled");
+        countLabel_->setText("0");
+        codecLabel_->setText("New document");
+        progressText_->setText("New file • 0 digits");
+        progressBar_->setValue(0);
+    }
+
     void generate(uint8_t id) {
+        if (!confirmUnsaved()) return;
         bool ok = false;
         const int count = QInputDialog::getInt(this, "Generate digits", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
         if (!ok) return;
+        revealTimer_.stop();
+        revealBuffer_.clear();
+        revealPosition_ = 0;
+        view_->setDigits(QString());
         currentPath_.clear();
-        setBusy("Calculating digits in background...");
-        openWatcher_.setFuture(QtConcurrent::run([id, count] {
-            return QString::fromStdString(dx::constantDigits(id, uint64_t(count)));
+        generationActive_ = true;
+        stopButton_->setEnabled(true);
+        progressBar_->setRange(0, count);
+        progressBar_->setValue(0);
+        progressText_->setText(QString("Calculating %1 digits...").arg(count));
+        codecLabel_->setText(QString("Generator • %1").arg(dx::constantName(id)));
+        fileLabel_->setText("Generated data");
+        countLabel_->setText("0");
+        setBusy("Calculating in background...");
+        openWatcher_.setFuture(QtConcurrent::run([id, count, decimal = decimalCheck_->isChecked()] {
+            std::string result = dx::constantDigits(id, uint64_t(count));
+            if (decimal && result.size() > 1) result.insert(1, ".");
+            return QString::fromStdString(result);
         }));
+    }
+
+    void revealNextChunk() {
+        if (!generationActive_) { revealTimer_.stop(); return; }
+        const qsizetype chunk = 320;
+        const qsizetype end = std::min<qsizetype>(revealBuffer_.size(), revealPosition_ + chunk);
+        view_->appendDigits(revealBuffer_.mid(int(revealPosition_), int(end - revealPosition_)));
+        revealPosition_ = end;
+        const qsizetype totalDigits = revealBuffer_.size() - (revealBuffer_.contains('.') ? 1 : 0);
+        const qsizetype shownDigits = revealPosition_ - (revealBuffer_.left(int(revealPosition_)).contains('.') ? 1 : 0);
+        progressBar_->setValue(int(revealPosition_));
+        progressText_->setText(QString("Generated %1 / %2 digits").arg(qlonglong(shownDigits)).arg(qlonglong(totalDigits)));
+        countLabel_->setText(QString::number(qlonglong(shownDigits)));
+        if (revealPosition_ >= revealBuffer_.size()) {
+            revealTimer_.stop();
+            generationActive_ = false;
+            stopButton_->setEnabled(false);
+            dirty_ = true;
+            setWindowTitle("DX Studio *");
+            codecLabel_->setText("Generator • ready to save");
+            statusBar()->showMessage("Generation display complete", 5000);
+        }
+    }
+
+    void stopGeneration() {
+        if (!generationActive_) return;
+        revealTimer_.stop();
+        generationActive_ = false;
+        stopButton_->setEnabled(false);
+        dirty_ = true;
+        setWindowTitle("DX Studio *");
+        codecLabel_->setText("Partial generation");
+        statusBar()->showMessage("Stopped displaying generated digits. Visible digits remain in the document.", 6000);
     }
 
     void saveDx() {
