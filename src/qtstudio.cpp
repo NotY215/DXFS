@@ -6,6 +6,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QRegularExpression>
 #include <QCloseEvent>
 #include <QApplication>
@@ -471,6 +472,14 @@ public:
         cursor_ = std::min(cursor_, digits_.size()); anchor_ = cursor_; changed();
     }
 
+    void jumpToPosition(quint64 position) {
+        cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(position > quint64((std::numeric_limits<qsizetype>::max)()) ? digits_.size() : position));
+        anchor_ = cursor_;
+        ensureCursorVisible();
+        setFocus();
+        viewport()->update();
+    }
+
     void findNext(const QString& query) {
         if (query.isEmpty() || digits_.isEmpty()) return;
         qsizetype from = matchStart_ >= 0 ? matchStart_ + matchLength_ : 0;
@@ -695,6 +704,7 @@ private:
     bool generationActive_ = false;
     bool discardGenerationResult_ = false;
     int lastGeneratorId_ = -1;
+    QString compressionMode_ = "auto";
     std::unique_ptr<SeriesGen> generator_;
     size_t generationTarget_ = 0;
     size_t generationStable_ = 0;
@@ -792,8 +802,17 @@ private:
         addAction(generateMenu, "Linear congruential sequence (LCG)...", QKeySequence(), [this] { generateLcg(); });
         addAction(generateMenu, "Repeating pattern...", QKeySequence(), [this] { generatePattern(); });
 
+        auto* codecMenu = menuBar()->addMenu("&Codec");
+        const std::pair<QString, QString> modes[] = { {"Automatic", "auto"}, {"Packed", "packed"}, {"Run length", "rle"}, {"Pattern", "pattern"}, {"Constant", "constant"}, {"Blocked", "blocked"}, {"LZ", "lz"} };
+        for (const auto& mode : modes) addAction(codecMenu, mode.first, QKeySequence(), [this, value = mode.second] { compressionMode_ = value; statusBar()->showMessage("Compression mode: " + value, 4000); });
+
         auto* viewMenu = menuBar()->addMenu("&View");
         addAction(viewMenu, "Find next", QKeySequence("F3"), [this] { view_->findNext(search_->text()); });
+        addAction(viewMenu, "Jump to digit...", QKeySequence("Ctrl+G"), [this] {
+            bool ok = false;
+            const qulonglong position = QInputDialog::getULongLong(this, "Jump to digit", "Digit position (1-based):", 1, 1, std::numeric_limits<qulonglong>::max(), 1, &ok);
+            if (ok) view_->jumpToPosition(position - 1);
+        });
 
         auto* toolbar = addToolBar("Main");
         toolbar->setMovable(false);
@@ -1125,12 +1144,12 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         try {
             const std::string digits = view_->digits().toStdString();
             dx::File encoded;
-            if (lastGeneratorId_ >= 0 && digits.size() > 0) {
+            if (compressionMode_ == "auto" && lastGeneratorId_ >= 0 && digits.size() > 0) {
                 encoded.kind = dx::Kind::Constant;
                 encoded.count = uint64_t(std::count_if(digits.begin(), digits.end(), [](char ch) { return ch >= '0' && ch <= '9'; }));
                 encoded.payload.push_back(uint8_t(lastGeneratorId_));
             } else {
-                encoded = dx::encode(digits, "auto");
+                encoded = dx::encode(digits, compressionMode_.toStdString());
             }
             const auto bytes = dx::serialize(encoded);
             QSaveFile file(path);
