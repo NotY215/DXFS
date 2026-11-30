@@ -511,6 +511,7 @@ File encode(const std::string& raw, const std::string& mode) {
     const size_t outputCount = digits.size();
     const size_t dotAt = digits.find('.');
     const bool decimal = dotAt != std::string::npos;
+    const bool decimalMarkerSupported = !decimal || (dotAt > 0 && dotAt < outputCount - 1 && dotAt <= 255);
     std::string numeric;
     numeric.reserve(digits.size() - (decimal ? 1 : 0));
     if (decimal) {
@@ -521,7 +522,8 @@ File encode(const std::string& raw, const std::string& mode) {
     }
     const size_t n = numeric.size();
 
-    auto mkConst = [outputCount, decimal, dotAt](uint8_t id) -> File {
+    auto mkConst = [outputCount, decimal, dotAt, decimalMarkerSupported](uint8_t id) -> File {
+        if (!decimalMarkerSupported) throw std::runtime_error("constant decimal point must be between digits and within the one-byte marker range");
         File f;
         f.kind = Kind::Constant;
         f.count = outputCount;
@@ -570,7 +572,7 @@ File encode(const std::string& raw, const std::string& mode) {
         {"25029078750958928222839028732182", 7},
         {"12020569031595942853997381615114", 8},
     };
-    if (n >= 32) {
+    if (n >= 32 && decimalMarkerSupported) {
         for (const auto& kn : KNOWN) {
             if (std::memcmp(numeric.data(), kn.pfx, 32) != 0) continue;
             if (constantDigits(kn.id, n) == numeric) return mkConst(kn.id);
