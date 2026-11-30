@@ -23,6 +23,9 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <atomic>
+#include <fstream>
+#include <thread>
 
 #include "dx/format.hpp"
 #include "dx/bigint.hpp"
@@ -35,8 +38,12 @@ constexpr int    DPR = 80;
 constexpr size_t MAX_BUFFER = 1000000000ULL;
 constexpr UINT_PTR TIMER_CARET = 1;
 constexpr UINT_PTR TIMER_GEN = 2;
+constexpr UINT_PTR TIMER_OPEN = 3;
+constexpr UINT WM_OPEN_READY = WM_APP + 21;
 constexpr UINT     GEN_SLICE_MS = 25;
-constexpr size_t   GEN_ITER_PER_CHK = 64;
+constexpr size_t   GEN_ITER_PER_CHK = 256;
+constexpr size_t   GEN_RENDER_STEP = 1024;
+constexpr size_t   OPEN_RENDER_STEP = 16384;
 
 enum {
     IDM_NEW = 2001, IDM_OPEN, IDM_SAVE, IDM_SAVEAS, IDM_EXIT,
@@ -428,6 +435,11 @@ struct App {
     std::unique_ptr<SeriesGen> gen;
     size_t genTarget = 0;
     size_t genStable = 0;
+    size_t genRendered = 0;
+    bool opening = false;
+    std::string openBuffer;
+    size_t openPosition = 0;
+    std::shared_ptr<std::atomic_bool> openAlive;
     int    pendingGen = 0;
     size_t pendingGenCount = 0;
 
