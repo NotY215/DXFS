@@ -10,7 +10,7 @@ namespace dx {
     inline constexpr size_t  HDR_SIZE = 32;
 
     enum class Kind : uint8_t {
-        Packed   = 0,   // base-10 (19 digits/limb) or base-11 (18 cells/limb) with flag byte
+        Packed   = 0,   // digit packing or flag-2 continuous 7-bit ASCII
         Rle      = 1,
         Constant = 2,
         Lcg      = 3,
