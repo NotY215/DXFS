@@ -836,7 +836,7 @@ private:
         addAction(viewMenu, "Find next", QKeySequence("F3"), [this] { view_->findNext(search_->text()); });
         addAction(viewMenu, "Jump to digit...", QKeySequence("Ctrl+G"), [this] {
             bool ok = false;
-            const qulonglong position = QInputDialog::getULongLong(this, "Jump to digit", "Digit position (1-based):", 1, 1, std::numeric_limits<qulonglong>::max(), 1, &ok);
+            const int position = QInputDialog::getInt(this, "Jump to digit", "Digit position (1-based):", 1, 1, 1000000000, 1, &ok);
             if (ok) view_->jumpToPosition(position - 1);
         });
         decimalCheck_ = new QCheckBox("Show decimal point", this);
