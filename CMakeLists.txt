@@ -111,3 +111,9 @@ add_test(NAME lz_roundtrip
         -DDXTOOL=$<TARGET_FILE:dxtool>
         -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/lz_test.cmake)
+
+add_test(NAME decimal_roundtrip
+        COMMAND ${CMAKE_COMMAND}
+        -DDXTOOL=$<TARGET_FILE:dxtool>
+        -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/decimal_test.cmake)
