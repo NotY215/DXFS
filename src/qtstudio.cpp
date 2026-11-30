@@ -694,6 +694,7 @@ private:
     bool dirty_ = false;
     bool generationActive_ = false;
     bool discardGenerationResult_ = false;
+    int lastGeneratorId_ = -1;
     std::unique_ptr<SeriesGen> generator_;
     size_t generationTarget_ = 0;
     size_t generationStable_ = 0;
@@ -736,8 +737,11 @@ private:
 
         view_ = new DigitView;
         view_->setOnChange([this] {
+            dirty_ = true;
+            lastGeneratorId_ = -1;
+            setWindowTitle("DX Studio *");
             countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
-            codecLabel_->setText("Modified");
+            codecLabel_->setText("Modified • editable digit stream");
         });
         root->addWidget(view_, 1);
 
@@ -768,6 +772,15 @@ private:
         fileMenu->addSeparator();
         addAction(fileMenu, "Exit", QKeySequence::Quit, [this] { close(); });
 
+        auto* editMenu = menuBar()->addMenu("&Edit");
+        addAction(editMenu, "Undo", QKeySequence::Undo, [this] { view_->undo(); });
+        addAction(editMenu, "Redo", QKeySequence::Redo, [this] { view_->redo(); });
+        editMenu->addSeparator();
+        addAction(editMenu, "Cut", QKeySequence::Cut, [this] { view_->cutSelection(); });
+        addAction(editMenu, "Copy", QKeySequence::Copy, [this] { view_->copySelection(); });
+        addAction(editMenu, "Paste", QKeySequence::Paste, [this] { view_->pasteClipboard(); });
+        addAction(editMenu, "Select all", QKeySequence::SelectAll, [this] { view_->selectAll(); });
+
         auto* generateMenu = menuBar()->addMenu("&Generate");
         const std::pair<QString, uint8_t> constants[] = {
             {"Pi (π)", 0}, {"Euler's number (e)", 1}, {"Tau (τ)", 2},
@@ -775,6 +788,9 @@ private:
         };
         for (const auto& item : constants)
             addAction(generateMenu, item.first, QKeySequence(), [this, id = item.second] { generate(id); });
+        generateMenu->addSeparator();
+        addAction(generateMenu, "Linear congruential sequence (LCG)...", QKeySequence(), [this] { generateLcg(); });
+        addAction(generateMenu, "Repeating pattern...", QKeySequence(), [this] { generatePattern(); });
 
         auto* viewMenu = menuBar()->addMenu("&View");
         addAction(viewMenu, "Find next", QKeySequence("F3"), [this] { view_->findNext(search_->text()); });
@@ -904,7 +920,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
     }
 
     void openFile() {
-        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS file", {}, "DXFS containers (*.dx)");
+        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS or digit text", {}, "DXFS and digit text (*.dx *.txt);;DXFS containers (*.dx);;Text files (*.txt)");
         if (!path.isEmpty()) openPath(path);
     }
 
@@ -960,6 +976,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             currentPath_.clear();
             generationTarget_ = size_t(count);
             generationStable_ = 0;
+            lastGeneratorId_ = int(id);
             generationActive_ = true;
             dirty_ = true;
             stopButton_->setEnabled(true);
@@ -1050,13 +1067,69 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         statusBar()->showMessage("Generation stopped. Already generated digits remain editable.", 6000);
     }
 
+    void generateLcg() {
+        if (!confirmUnsaved()) return;
+        bool ok = false;
+        const int count = QInputDialog::getInt(this, "Generate LCG", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
+        if (!ok) return;
+        const QString seedText = QInputDialog::getText(this, "Generate LCG", "Seed (unsigned integer):", QLineEdit::Normal, "1", &ok);
+        if (!ok) return;
+        bool seedOk = false;
+        const qulonglong seed = seedText.toULongLong(&seedOk);
+        if (!seedOk) { QMessageBox::warning(this, "Invalid seed", "Enter a valid unsigned integer seed."); return; }
+        setBusy("Generating LCG sequence...");
+        actionWatcher_.setFuture(QtConcurrent::run([count, seed] {
+            return QString::fromStdString(dx::lcgDigits(seed, uint64_t(count)));
+        }));
+        connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this, seed] {
+            if (!generationActive_) {
+                const QString generated = actionWatcher_.result();
+                view_->setDigits(generated);
+                dirty_ = true;
+                lastGeneratorId_ = -1;
+                setWindowTitle("DX Studio *");
+                countLabel_->setText(QString::number(qlonglong(generated.size())));
+                codecLabel_->setText(QString("LCG • seed %1").arg(seed));
+                progressText_->setText(QString("Generated %1 digits").arg(qlonglong(generated.size())));
+            }
+        }, Qt::SingleShotConnection);
+    }
+
+    void generatePattern() {
+        if (!confirmUnsaved()) return;
+        bool ok = false;
+        const QString pattern = QInputDialog::getText(this, "Generate repeating pattern", "Digit pattern:", QLineEdit::Normal, "12345", &ok);
+        if (!ok || pattern.isEmpty()) return;
+        const int count = QInputDialog::getInt(this, "Generate repeating pattern", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
+        if (!ok) return;
+        const std::string normalized = dx::normalizeDigitStream(pattern.toStdString());
+        if (normalized.empty()) { QMessageBox::warning(this, "Invalid pattern", "Enter at least one digit."); return; }
+        QString generated;
+        generated.reserve(count);
+        for (int i = 0; i < count; ++i) generated.append(QChar::fromLatin1(normalized[size_t(i) % normalized.size()]));
+        view_->setDigits(generated);
+        dirty_ = true;
+        lastGeneratorId_ = -1;
+        setWindowTitle("DX Studio *");
+        countLabel_->setText(QString::number(count));
+        codecLabel_->setText("Repeating pattern");
+        progressText_->setText(QString("Generated %1 digits").arg(count));
+    }
+
     bool saveDx() {
         const QString initial = currentPath_.isEmpty() ? "untitled.dx" : currentPath_;
         const QString path = QFileDialog::getSaveFileName(this, "Save DXFS container", initial, "DXFS containers (*.dx)");
         if (path.isEmpty()) return false;
         try {
             const std::string digits = view_->digits().toStdString();
-            dx::File encoded = dx::encode(digits, "auto");
+            dx::File encoded;
+            if (lastGeneratorId_ >= 0 && digits.size() > 0) {
+                encoded.kind = dx::Kind::Constant;
+                encoded.count = uint64_t(digits.size());
+                encoded.payload.push_back(uint8_t(lastGeneratorId_));
+            } else {
+                encoded = dx::encode(digits, "auto");
+            }
             const auto bytes = dx::serialize(encoded);
             QSaveFile file(path);
             if (!file.open(QIODevice::WriteOnly)) throw std::runtime_error(file.errorString().toStdString());
@@ -1065,6 +1138,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
             currentPath_ = path;
             dirty_ = false;
+            lastGeneratorId_ = -1;
             setWindowTitle("DX Studio");
             fileLabel_->setText(QFileInfo(path).fileName());
             codecLabel_->setText(QString("Compressed • %1").arg(dx::kindName(encoded.kind)));
