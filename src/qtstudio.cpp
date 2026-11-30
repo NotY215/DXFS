@@ -1218,6 +1218,9 @@ private:
                 encoded.kind = dx::Kind::Constant;
                 encoded.count = uint64_t(std::count_if(digits.begin(), digits.end(), [](char ch) { return ch >= '0' && ch <= '9'; }));
                 encoded.payload.push_back(uint8_t(lastGeneratorId_));
+            } else if (compressionMode_ == "blocked") {
+                encoded.kind = dx::Kind::Blocked;
+                encoded.count = uint64_t(digits.size());
             } else {
                 encoded = dx::encode(digits, compressionMode_.toStdString());
             }
