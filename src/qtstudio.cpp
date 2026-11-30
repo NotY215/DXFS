@@ -516,7 +516,18 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override {
-        if (lazyReader_) { QAbstractScrollArea::keyPressEvent(event); return; }
+        if (lazyReader_) {
+            switch (event->key()) {
+                case Qt::Key_Left: cursor_ = std::max<qsizetype>(0, cursor_ - 1); break;
+                case Qt::Key_Right: cursor_ = std::min<qsizetype>(qsizetype(totalCount()), cursor_ + 1); break;
+                case Qt::Key_Home: cursor_ = 0; break;
+                case Qt::Key_End: cursor_ = qsizetype(totalCount()); break;
+                case Qt::Key_PageUp: cursor_ = std::max<qsizetype>(0, cursor_ - qsizetype(verticalScrollBar()->pageStep()) * DigitsPerRow); break;
+                case Qt::Key_PageDown: cursor_ = std::min<qsizetype>(qsizetype(totalCount()), cursor_ + qsizetype(verticalScrollBar()->pageStep()) * DigitsPerRow); break;
+                default: QAbstractScrollArea::keyPressEvent(event); return;
+            }
+            anchor_ = cursor_; ensureCursorVisible(); viewport()->update(); event->accept(); return;
+        }
         const auto mods = event->modifiers();
         if (mods.testFlag(Qt::ControlModifier)) {
             switch (event->key()) {
@@ -597,7 +608,7 @@ protected:
             const int lineHeight = fm.height() + 7;
             const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
             const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
-            cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
+            cursor_ = qsizetype(std::min<uint64_t>(totalCount(), uint64_t(row) * DigitsPerRow + uint64_t(std::min(col, DigitsPerRow))));
             anchor_ = cursor_;
             viewport()->update();
             setFocus();
@@ -839,41 +850,24 @@ private:
         connect(&revealTimer_, &QTimer::timeout, this, [this] { revealNextChunk(); });
         connect(&openWatcher_, &QFutureWatcher<LoadedDocument>::finished, this, [this] {
             try {
-                const LoadedDocument result = openWatcher_.result();
-                if (discardGenerationResult_) {
-                    discardGenerationResult_ = false;
-                    generationActive_ = false;
-                    stopButton_->setEnabled(false);
-                    progressText_->setText("Generation cancelled");
-                } else if (generationActive_) {
-                    revealBuffer_ = result;
-                    revealPosition_ = 0;
-                    view_->setDigits(QString());
-                    progressBar_->setRange(0, int(result.size()));
-                    progressBar_->setValue(0);
-                    const qsizetype total = result.size() - (result.contains(QString(".")) ? 1 : 0);
-                    progressText_->setText(QString("Generated 0 / %1 digits").arg(qlonglong(total)));
-                    revealTimer_.start(12);
-                    fileLabel_->setText("Generated data");
-                } else {
-                    if (result.lazyReader) view_->setLazyReader(result.lazyReader, result.count);
-                    else view_->setDigits(result.digits);
-                    lastGeneratorId_ = -1;
-                    dirty_ = false;
-                    setWindowTitle("DX Studio");
-                    countLabel_->setText(QString("%1 digits").arg(qulonglong(view_->totalCount())));
-                    fileLabel_->setText(QFileInfo(currentPath_).fileName());
-                    codecLabel_->setText("Decoded / ready");
-                    progressText_->setText(result.lazyReader ? "Lazy block view" : "Loaded");
-                    codecLabel_->setText(result.lazyReader ? "Blocked • lazy view" : "Decoded / ready");
-                    progressBar_->setRange(0, 1000);
-                    progressBar_->setValue(1000);
-                    statusBar()->showMessage("Loaded and rendered", 5000);
-                }
+                const LoadedDocument document = openWatcher_.result();
+                if (document.lazyReader) view_->setLazyReader(document.lazyReader, document.count);
+                else view_->setDigits(document.digits);
+                lastGeneratorId_ = -1;
+                dirty_ = false;
+                setWindowTitle("DX Studio");
+                countLabel_->setText(QString("%1 digits").arg(qulonglong(view_->totalCount())));
+                fileLabel_->setText(QFileInfo(currentPath_).fileName());
+                codecLabel_->setText(document.lazyReader ? "Blocked • lazy view" : "Decoded / ready");
+                progressText_->setText(document.lazyReader ? "Viewport blocks loaded on demand" : "Loaded");
+                progressBar_->setRange(0, 1000);
+                progressBar_->setValue(1000);
+                statusBar()->showMessage(document.lazyReader
+                    ? "Opened DXF2 in lazy block mode" : "Loaded and rendered", 5000);
             } catch (const std::exception& e) {
-                generationActive_ = false;
-                stopButton_->setEnabled(false);
-                QMessageBox::critical(this, "Operation failed", e.what());
+                currentPath_.clear();
+                QMessageBox::critical(this, "Open failed", e.what());
+                progressText_->setText("Open failed");
             }
             busyLabel_->setVisible(false);
         });
@@ -1142,6 +1136,7 @@ private:
     }
 
     bool saveDx() {
+        if (view_->isLazy()) { QMessageBox::information(this, "Read-only lazy view", "This blocked DXFS file is open in lazy view mode. Create a new document or export the data before editing."); return false; }
         const QString initial = currentPath_.isEmpty() ? "untitled.dx" : currentPath_;
         const QString path = QFileDialog::getSaveFileName(this, "Save DXFS container", initial, "DXFS containers (*.dx)");
         if (path.isEmpty()) return false;
@@ -1177,11 +1172,11 @@ private:
     }
 
     void exportDigits() {
-        if (view_->digits().isEmpty()) return;
+        if (view_->totalCount() == 0) return;
         const QString path = QFileDialog::getSaveFileName(this, "Export document", "digits.txt",
             "Text (*.txt);;Markdown (*.md);;CSV (*.csv);;JSON (*.json);;HTML (*.html);;XML (*.xml);;All files (*)");
         if (path.isEmpty()) return;
-        const QString digitData = view_->digits();
+        const QString digitData = view_->materializeAll();
         const QString suffix = QFileInfo(path).suffix().toLower();
         QString output;
         if (suffix == "md") {
