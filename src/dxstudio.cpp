@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <utility>
 #include <random>
+#include <chrono>
 #include <sstream>
 #include <iomanip>
 
@@ -1008,12 +1009,18 @@ static void runBenchmark() {
             else ++symbols;
         }
 
+        const auto encodeStart = std::chrono::steady_clock::now();
         dx::File encoded = dx::encode(sample, "packed");
         std::vector<uint8_t> dxBytes = dx::serialize(encoded);
+        const auto encodeEnd = std::chrono::steady_clock::now();
+        const auto decodeStart = std::chrono::steady_clock::now();
         auto decodedFile = dx::deserialize(dxBytes);
         if (!decodedFile) throw std::runtime_error("DX benchmark file failed validation");
         const std::string restored = dx::materialize(*decodedFile);
+        const auto decodeEnd = std::chrono::steady_clock::now();
         const bool exact = restored == sample;
+        const double encodeMs = std::chrono::duration<double, std::milli>(encodeEnd - encodeStart).count();
+        const double decodeMs = std::chrono::duration<double, std::milli>(decodeEnd - decodeStart).count();
 
         {
             std::ofstream out(txtPath, std::ios::binary);
@@ -1049,7 +1056,12 @@ static void runBenchmark() {
             << savedPct << "% (negative means DX is larger)\r\n"
             << "DX bits per character, including header: "
             << std::setprecision(5) << (double(dxSize) * 8.0 / double(SAMPLE_COUNT)) << "\r\n"
-            << "Raw TXT bits per character: 8.00000\r\n\r\n"
+            << "Raw TXT bits per character: 8.00000\r\n"
+            << "DX encode + serialize time: " << std::setprecision(3) << encodeMs << " ms\r\n"
+            << "DX deserialize + render time: " << decodeMs << " ms\r\n"
+            << "Decode throughput: " << std::setprecision(2)
+            << (decodeMs > 0.0 ? (double(SAMPLE_COUNT) / (decodeMs / 1000.0) / 1000000.0) : 0.0)
+            << " million characters/second\r\n\r\n"
             << "CHARACTER COMPOSITION\r\n"
             << "Uppercase letters: " << upper << "\r\n"
             << "Lowercase letters: " << lower << "\r\n"
