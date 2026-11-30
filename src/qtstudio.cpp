@@ -597,7 +597,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         const QString suffix = QFileInfo(path).suffix().toLower();
         QString output;
         if (suffix == "md") {
-            output = "# DXFS digit data\n\n" + data + "\n";
+            output = "# DXFS digit data\n\n" + digitData + "\n";
         } else if (suffix == "csv") {
             output = "index,value\n";
             for (qsizetype i = 0; i < digitData.size(); ++i)
@@ -611,7 +611,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         } else if (suffix == "html") {
             output = "<!doctype html><html><head><meta charset=\"utf-8\"><title>DXFS export</title></head><body><pre>" + digitData.toHtmlEscaped() + "</pre></body></html>";
         } else if (suffix == "xml") {
-            output = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<dxfs-data>" + data.toHtmlEscaped() + "</dxfs-data>\n";
+            output = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<dxfs-data>" + digitData.toHtmlEscaped() + "</dxfs-data>\n";
         } else {
             output = digitData;
         }
