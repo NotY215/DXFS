@@ -51,7 +51,7 @@ static void usage() {
         "\n"
         "  LZ mode stores repeated sequences as backward position references.\n"
         "  ASCII text and digit streams are stored losslessly using native Packed storage.\n"
-        "  Spaces, commas and underscores in input are ignored.\n");
+        "  ASCII input bytes are preserved exactly.\n");
 }
 
 // Map a gen name to a constant id (0..8). Returns -1 if not a constant.
@@ -81,12 +81,10 @@ int main(int argc, char** argv) {
             auto bytes = dx::serialize(f);
             writeBin(argv[3], bytes);
 
-            double eff = dx::effectiveDigitCount(digits);
-            std::printf("codec=%s  chars=%zu  effective=%.1f  payload=%zu B  file=%zu B  %.4f bits/digit\n",
+            std::printf("codec=%s  chars=%zu  payload=%zu B  file=%zu B  %.4f bits/char\n",
                         dx::kindName(f.kind),
-                        digits.size(), eff,
-                        f.payload.size(), bytes.size(),
-                        eff > 0 ? bytes.size() * 8.0 / eff : 0.0);
+                        raw.size(), f.payload.size(), bytes.size(),
+                        raw.empty() ? 0.0 : bytes.size() * 8.0 / double(raw.size()));
         }
         else if (cmd == "unpack") {
             auto bytes = readBin(argv[2]);
