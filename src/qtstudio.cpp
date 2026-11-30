@@ -714,71 +714,21 @@ private:
     QFutureWatcher<QString> actionWatcher_;
 
     void buildUi() {
-        auto* central = new QWidget(this);
-        auto* root = new QVBoxLayout(central);
-        root->setContentsMargins(18, 14, 18, 12);
-        root->setSpacing(12);
-
-        auto* header = new QWidget(central);
-        auto* headerLayout = new QHBoxLayout(header);
-        headerLayout->setContentsMargins(0, 0, 0, 0);
-        auto* brand = new QLabel("<span style='color:#72a7ff;font-weight:800'>DX</span> <b>STUDIO</b><br><span style='color:#8291ad;font-size:11px'>DIGIT CONTAINER WORKSPACE</span>");
-        headerLayout->addWidget(brand);
-        headerLayout->addStretch();
-        search_ = new QLineEdit;
-        search_->setPlaceholderText("Find digits...");
-        search_->setMaximumWidth(260);
-        auto* findButton = new QPushButton("Find next");
-        headerLayout->addWidget(search_);
-        headerLayout->addWidget(findButton);
-        root->addWidget(header);
-
-        auto* cards = new QWidget;
-        auto* cardLayout = new QHBoxLayout(cards);
-        cardLayout->setContentsMargins(0, 0, 0, 0);
-        cardLayout->setSpacing(10);
-        fileLabel_ = makeCard("ACTIVE FILE", "No file opened");
-        countLabel_ = makeCard("DIGIT COUNT", "0");
-        codecLabel_ = makeCard("WORKSPACE", "Ready");
-        cardLayout->addWidget(fileLabel_->parentWidget());
-        cardLayout->addWidget(countLabel_->parentWidget());
-        cardLayout->addWidget(codecLabel_->parentWidget());
-        root->addWidget(cards);
-
-        view_ = new DigitView;
+        view_ = new DigitView(this);
         view_->setOnChange([this] {
             dirty_ = true;
             lastGeneratorId_ = -1;
             setWindowTitle("DX Studio *");
-            countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
-            codecLabel_->setText("Modified • editable digit stream");
+            countLabel_->setText(QString("%1 digits").arg(qlonglong(view_->digits().size())));
+            codecLabel_->setText("Modified");
         });
-        root->addWidget(view_, 1);
-
-        auto* progressRow = new QWidget;
-        auto* progressLayout = new QHBoxLayout(progressRow);
-        progressLayout->setContentsMargins(0, 0, 0, 0);
-        progressText_ = new QLabel("Ready • 0 / 0 digits");
-        progressBar_ = new QProgressBar;
-        progressBar_->setRange(0, 1000);
-        progressBar_->setValue(0);
-        progressBar_->setTextVisible(false);
-        progressBar_->setMaximumWidth(260);
-        stopButton_ = new QPushButton("Stop");
-        stopButton_->setEnabled(false);
-        progressLayout->addWidget(progressText_, 1);
-        progressLayout->addWidget(progressBar_);
-        progressLayout->addWidget(stopButton_);
-        root->addWidget(progressRow);
-        busyLabel_ = progressText_;
-
-        setCentralWidget(central);
+        setCentralWidget(view_);
 
         auto* fileMenu = menuBar()->addMenu("&File");
-        addAction(fileMenu, "New file", QKeySequence::New, [this] { newFile(); });
-        addAction(fileMenu, "Open DXFS...", QKeySequence::Open, [this] { openFile(); });
-        addAction(fileMenu, "Save compressed .dx...", QKeySequence::Save, [this] { saveDx(); });
-        addAction(fileMenu, "Export digits...", QKeySequence("Ctrl+Shift+S"), [this] { exportDigits(); });
+        addAction(fileMenu, "New", QKeySequence::New, [this] { newFile(); });
+        addAction(fileMenu, "Open...", QKeySequence::Open, [this] { openFile(); });
+        addAction(fileMenu, "Save", QKeySequence::Save, [this] { saveDx(); });
+        addAction(fileMenu, "Export...", QKeySequence("Ctrl+Shift+S"), [this] { exportDigits(); });
         fileMenu->addSeparator();
         addAction(fileMenu, "Exit", QKeySequence::Quit, [this] { close(); });
 
@@ -794,43 +744,72 @@ private:
         auto* generateMenu = menuBar()->addMenu("&Generate");
         const std::pair<QString, uint8_t> constants[] = {
             {"Pi (π)", 0}, {"Euler's number (e)", 1}, {"Tau (τ)", 2},
-            {"Golden ratio (φ)", 3}, {"Square root of 2", 4}, {"Euler-Mascheroni constant (γ)", 5}, {"Feigenbaum delta (δ)", 6}, {"Feigenbaum alpha (α)", 7}, {"Apéry's constant ζ(3)", 8}
+            {"Golden ratio (φ)", 3}, {"Square root of 2", 4},
+            {"Euler-Mascheroni constant (γ)", 5}, {"Feigenbaum delta (δ)", 6},
+            {"Feigenbaum alpha (α)", 7}, {"Apéry's constant ζ(3)", 8}
         };
         for (const auto& item : constants)
             addAction(generateMenu, item.first, QKeySequence(), [this, id = item.second] { generate(id); });
         generateMenu->addSeparator();
         addAction(generateMenu, "Linear congruential sequence (LCG)...", QKeySequence(), [this] { generateLcg(); });
         addAction(generateMenu, "Repeating pattern...", QKeySequence(), [this] { generatePattern(); });
-
-        auto* codecMenu = menuBar()->addMenu("&Codec");
-        const std::pair<QString, QString> modes[] = { {"Automatic", "auto"}, {"Packed", "packed"}, {"Run length", "rle"}, {"Pattern", "pattern"}, {"Constant", "constant"}, {"Blocked", "blocked"}, {"LZ", "lz"} };
-        for (const auto& mode : modes) addAction(codecMenu, mode.first, QKeySequence(), [this, value = mode.second] { compressionMode_ = value; statusBar()->showMessage("Compression mode: " + value, 4000); });
+        addAction(generateMenu, "Stop generation", QKeySequence("Esc"), [this] { stopGeneration(); });
 
         auto* viewMenu = menuBar()->addMenu("&View");
+        addAction(viewMenu, "Find...", QKeySequence("Ctrl+F"), [this] {
+            bool ok = false;
+            const QString query = QInputDialog::getText(this, "Find digits", "Search for:", QLineEdit::Normal, search_->text(), &ok);
+            if (ok) { search_->setText(query); view_->findNext(query); }
+        });
         addAction(viewMenu, "Find next", QKeySequence("F3"), [this] { view_->findNext(search_->text()); });
         addAction(viewMenu, "Jump to digit...", QKeySequence("Ctrl+G"), [this] {
             bool ok = false;
             const qulonglong position = QInputDialog::getULongLong(this, "Jump to digit", "Digit position (1-based):", 1, 1, std::numeric_limits<qulonglong>::max(), 1, &ok);
             if (ok) view_->jumpToPosition(position - 1);
         });
-
-        auto* toolbar = addToolBar("Main");
-        toolbar->setMovable(false);
-        addTool(toolbar, "New", [this] { newFile(); });
-        addTool(toolbar, "Open DX", [this] { openFile(); });
-        addTool(toolbar, "Save DX", [this] { saveDx(); });
-        addTool(toolbar, "Export", [this] { exportDigits(); });
-        addTool(toolbar, "Generate π", [this] { generate(0); });
-        decimalCheck_ = new QCheckBox("Show decimal point");
+        decimalCheck_ = new QCheckBox("Show decimal point", this);
         decimalCheck_->setChecked(true);
-        toolbar->addWidget(decimalCheck_);
+        statusBar()->addPermanentWidget(decimalCheck_);
+
+        auto* codecMenu = menuBar()->addMenu("&Codec");
+        const std::pair<QString, QString> modes[] = {
+            {"Automatic", "auto"}, {"Packed", "packed"}, {"Run length", "rle"},
+            {"Pattern", "pattern"}, {"Constant", "constant"}, {"Blocked", "blocked"}, {"LZ", "lz"}
+        };
+        for (const auto& mode : modes)
+            addAction(codecMenu, mode.first, QKeySequence(), [this, value = mode.second] {
+                compressionMode_ = value;
+                statusBar()->showMessage("Compression mode: " + value, 4000);
+            });
+
+        auto* helpMenu = menuBar()->addMenu("&Help");
+        addAction(helpMenu, "About DX Studio", QKeySequence(), [this] {
+            QMessageBox::about(this, "About DX Studio",
+                "DX Studio\nQt 6 interface for the DXFS digit-stream editor.\n"
+                "Supports live mathematical generation, editing, navigation and DXFS compression.");
+        });
+
+        fileLabel_ = new QLabel("Untitled");
+        countLabel_ = new QLabel("0 digits");
+        codecLabel_ = new QLabel("codec=auto");
+        progressText_ = new QLabel("Ready");
+        progressBar_ = new QProgressBar;
+        progressBar_->setRange(0, 1000);
+        progressBar_->setValue(0);
+        progressBar_->setTextVisible(false);
+        progressBar_->setFixedWidth(120);
+        stopButton_ = new QPushButton("Stop");
+        stopButton_->setEnabled(false);
+        statusBar()->addWidget(fileLabel_, 1);
+        statusBar()->addWidget(countLabel_);
+        statusBar()->addWidget(codecLabel_);
+        statusBar()->addWidget(progressText_);
+        statusBar()->addPermanentWidget(progressBar_);
+        statusBar()->addPermanentWidget(stopButton_);
+        busyLabel_ = progressText_;
+
         connect(stopButton_, &QPushButton::clicked, this, [this] { stopGeneration(); });
         connect(&revealTimer_, &QTimer::timeout, this, [this] { revealNextChunk(); });
-
-        statusBar()->addPermanentWidget(new QLabel("DXFS • Qt 6"));
-        connect(findButton, &QPushButton::clicked, this, [this] { view_->findNext(search_->text()); });
-        connect(search_, &QLineEdit::returnPressed, this, [this] { view_->findNext(search_->text()); });
-
         connect(&openWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             try {
                 const QString result = openWatcher_.result();
@@ -849,16 +828,15 @@ private:
                     progressText_->setText(QString("Generated 0 / %1 digits").arg(qlonglong(total)));
                     revealTimer_.start(12);
                     fileLabel_->setText("Generated data");
-                    statusBar()->showMessage("Calculation complete. Streaming digits to the viewer...", 5000);
                 } else {
                     view_->setDigits(result);
                     lastGeneratorId_ = -1;
                     dirty_ = false;
                     setWindowTitle("DX Studio");
-                    countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
+                    countLabel_->setText(QString("%1 digits").arg(qlonglong(view_->digits().size())));
                     fileLabel_->setText(QFileInfo(currentPath_).fileName());
                     codecLabel_->setText("Decoded / ready");
-                    progressText_->setText(QString("Loaded %1 digits").arg(qlonglong(view_->digits().size())));
+                    progressText_->setText("Loaded");
                     progressBar_->setRange(0, 1000);
                     progressBar_->setValue(1000);
                     statusBar()->showMessage("Loaded and rendered", 5000);
@@ -870,8 +848,7 @@ private:
             }
             busyLabel_->setVisible(false);
         });
-
-connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
+        connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             try { statusBar()->showMessage(actionWatcher_.result(), 6000); }
             catch (const std::exception& e) { QMessageBox::critical(this, "Operation failed", e.what()); }
             busyLabel_->setVisible(false);
