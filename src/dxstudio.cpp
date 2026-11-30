@@ -674,9 +674,11 @@ static void startOpenReveal(std::string decoded, const dx::File& file, const std
     resetEditHistory();
     refreshTitle();
     updateScrollbar();
-    SetTimer(g.hwnd, TIMER_OPEN, 1, nullptr);
+    SetTimer(g.hwnd, TIMER_OPEN, 8, nullptr);
     InvalidateRect(g.hwnd, nullptr, FALSE);
 }
+
+static void startStreamingGen(int genId, size_t n);
 
 static void doOpen() {
     wchar_t fn[MAX_PATH] = L"";
@@ -742,45 +744,33 @@ static void doOpen() {
         while (!txt.empty() && (txt.back() == '\n' || txt.back() == '\r'))
             txt.pop_back();
         if (!txt.empty() && dx::isDigits(txt)) {
-            g.lazyMode = false;
-            g.digits = txt;
-            g.file   = dx::encode(txt, g.mode);
-            g.path   = p;
-            g.cursor = 0; g.topLine = 0; g.dirty = false;
-            g.lastConstantId = -1;
-            resetEditHistory();
-            g.message = "Loaded text: " + std::to_string(txt.size()) + " digits";
-            refreshTitle();
-            ensureCursorVisible();
-            InvalidateRect(g.hwnd, nullptr, FALSE);
+            dx::File textFile = dx::encode(txt, g.mode);
+            startOpenReveal(std::move(txt), textFile, p);
             return;
         }
         g.message = "Load error: " + err;
         return;
     }
 
-    g.lazyMode = false;
-    g.file = *parsed;
-    if (g.file.kind == dx::Kind::Constant) {
-        g.message = "Materializing constant digits (this can take a moment)...";
+    if (parsed->kind == dx::Kind::Constant && !parsed->payload.empty() &&
+        (parsed->payload[0] == 0 || parsed->payload[0] == 1)) {
+        const int genId = parsed->payload[0] == 0 ? IDM_GEN_PI : IDM_GEN_E;
+        g.file = *parsed;
+        g.path = p;
+        g.openingConstant = true;
+        startStreamingGen(genId, (size_t)parsed->count);
+        g.file = *parsed;
+        g.path = p;
+        g.dirty = false;
+        g.showDecimalPoint = true;
+        g.message = "Opening constant file: calculating and rendering digits...";
+        refreshTitle();
         InvalidateRect(g.hwnd, nullptr, FALSE);
-        UpdateWindow(g.hwnd);
+        return;
     }
-    g.digits = dx::materialize(g.file);
-    g.path = p;
-    g.cursor = 0; g.topLine = 0; g.dirty = false;
 
-    if (g.file.kind == dx::Kind::Constant && !g.file.payload.empty())
-        g.lastConstantId = g.file.payload[0];
-    else
-        g.lastConstantId = -1;
-
-    resetEditHistory();
-    g.message = "Loaded " + std::to_string(g.digits.size()) + " digits (" +
-                dx::kindName(g.file.kind) + ")";
-    refreshTitle();
-    ensureCursorVisible();
-    InvalidateRect(g.hwnd, nullptr, FALSE);
+    std::string decoded = dx::materialize(*parsed);
+    startOpenReveal(std::move(decoded), *parsed, p);
 }
 
 // ----------------------------- generators ---------------------------------
@@ -1109,6 +1099,31 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
+            if (wp == TIMER_OPEN && g.opening) {
+                const size_t chunk = 4096;
+                const size_t remaining = g.openBuffer.size() - g.openPosition;
+                const size_t take = (std::min)(chunk, remaining);
+                if (take) {
+                    g.digits.append(g.openBuffer, g.openPosition, take);
+                    g.openPosition += take;
+                    g.cursor = g.digits.size();
+                    ensureCursorVisible();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                if (g.openPosition >= g.openBuffer.size()) {
+                    KillTimer(hwnd, TIMER_OPEN);
+                    g.opening = false;
+                    g.dirty = false;
+                    g.message = "Opened " + std::to_string(g.digits.size()) +
+                                " digits (" + dx::kindName(g.file.kind) + ")";
+                    g.openBuffer.clear();
+                    g.openPosition = 0;
+                    refreshTitle();
+                    ensureCursorVisible();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
+            }
             if (wp == TIMER_GEN && g.genState == App::GenState::Running && g.gen) {
                 DWORD start = GetTickCount();
                 size_t stable = g.genStable;
@@ -1129,12 +1144,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     KillTimer(hwnd, TIMER_GEN);
                     g.digits = g.gen->digits(g.gen->target());
                     g.cursor = g.digits.size();
-                    g.dirty = true;
+                    g.dirty = !g.openingConstant;
                     g.lastConstantId = (g.pendingGen == IDM_GEN_PI) ? 0 :
                                        (g.pendingGen == IDM_GEN_E)  ? 1 : -1;
                     g.pendingGen = 0;
                     g.genState = App::GenState::Idle;
                     g.gen.reset();
+                    if (g.openingConstant) {
+                        g.openingConstant = false;
+                        g.message = "Opened " + std::to_string(g.digits.size()) +
+                                    " digits (" + dx::kindName(g.file.kind) + ")";
+                        refreshTitle();
+                    }
                     ensureCursorVisible();
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
