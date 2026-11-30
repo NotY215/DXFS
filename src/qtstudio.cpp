@@ -3,6 +3,8 @@
 
 #include <QAbstractScrollArea>
 #include <QAction>
+#include <QCheckBox>
+#include <QCloseEvent>
 #include <QApplication>
 #include <QFile>
 #include <QFileDialog>
@@ -243,6 +245,15 @@ private:
     QLabel* countLabel_ = nullptr;
     QLabel* codecLabel_ = nullptr;
     QLabel* busyLabel_ = nullptr;
+    QLabel* progressText_ = nullptr;
+    QProgressBar* progressBar_ = nullptr;
+    QPushButton* stopButton_ = nullptr;
+    QCheckBox* decimalCheck_ = nullptr;
+    QTimer revealTimer_;
+    QString revealBuffer_;
+    qsizetype revealPosition_ = 0;
+    bool dirty_ = false;
+    bool generationActive_ = false;
     QLineEdit* search_ = nullptr;
     QString currentPath_;
     QFutureWatcher<QString> openWatcher_;
@@ -287,13 +298,28 @@ private:
         });
         root->addWidget(view_, 1);
 
-        busyLabel_ = new QLabel("Processing in background...");
-        busyLabel_->setVisible(false);
-        root->addWidget(busyLabel_);
+        auto* progressRow = new QWidget;
+        auto* progressLayout = new QHBoxLayout(progressRow);
+        progressLayout->setContentsMargins(0, 0, 0, 0);
+        progressText_ = new QLabel("Ready • 0 / 0 digits");
+        progressBar_ = new QProgressBar;
+        progressBar_->setRange(0, 1000);
+        progressBar_->setValue(0);
+        progressBar_->setTextVisible(false);
+        progressBar_->setMaximumWidth(260);
+        stopButton_ = new QPushButton("Stop");
+        stopButton_->setEnabled(false);
+        progressLayout->addWidget(progressText_, 1);
+        progressLayout->addWidget(progressBar_);
+        progressLayout->addWidget(stopButton_);
+        root->addWidget(progressRow);
+        busyLabel_ = progressText_;
+
         setCentralWidget(central);
 
         auto* fileMenu = menuBar()->addMenu("&File");
-        addAction(fileMenu, "Open...", QKeySequence::Open, [this] { openFile(); });
+        addAction(fileMenu, "New file", QKeySequence::New, [this] { newFile(); });
+        addAction(fileMenu, "Open DXFS...", QKeySequence::Open, [this] { openFile(); });
         addAction(fileMenu, "Save compressed .dx...", QKeySequence::Save, [this] { saveDx(); });
         addAction(fileMenu, "Export digits...", QKeySequence("Ctrl+Shift+S"), [this] { exportDigits(); });
         fileMenu->addSeparator();
@@ -312,10 +338,16 @@ private:
 
         auto* toolbar = addToolBar("Main");
         toolbar->setMovable(false);
-        addTool(toolbar, "Open", [this] { openFile(); });
+        addTool(toolbar, "New", [this] { newFile(); });
+        addTool(toolbar, "Open DX", [this] { openFile(); });
         addTool(toolbar, "Save DX", [this] { saveDx(); });
         addTool(toolbar, "Export", [this] { exportDigits(); });
         addTool(toolbar, "Generate π", [this] { generate(0); });
+        decimalCheck_ = new QCheckBox("Show decimal point");
+        decimalCheck_->setChecked(true);
+        toolbar->addWidget(decimalCheck_);
+        connect(stopButton_, &QPushButton::clicked, this, [this] { stopGeneration(); });
+        connect(&revealTimer_, &QTimer::timeout, this, [this] { revealNextChunk(); });
 
         statusBar()->addPermanentWidget(new QLabel("DXFS • Qt 6"));
         connect(findButton, &QPushButton::clicked, this, [this] { view_->findNext(search_->text()); });
@@ -324,9 +356,13 @@ private:
         connect(&openWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             try {
                 view_->setDigits(openWatcher_.result());
-                countLabel_->setText(QString::number(view_->digits().size()));
+                dirty_ = false;
+                setWindowTitle("DX Studio");
+                countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
                 fileLabel_->setText(currentPath_.isEmpty() ? "Generated data" : QFileInfo(currentPath_).fileName());
                 codecLabel_->setText("Decoded / ready");
+                progressText_->setText(QString("Loaded %1 digits").arg(qlonglong(view_->digits().size())));
+                progressBar_->setValue(1000);
                 statusBar()->showMessage("Loaded and rendered", 5000);
             } catch (const std::exception& e) {
                 QMessageBox::critical(this, "Open failed", e.what());
@@ -403,7 +439,7 @@ private:
     }
 
     void openFile() {
-        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS file", {}, "DXFS and digit files (*.dx *.txt);;All files (*)");
+        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS file", {}, "DXFS containers (*.dx)");
         if (!path.isEmpty()) openPath(path);
     }
 
