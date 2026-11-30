@@ -477,6 +477,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
     }
 
     bool confirmUnsaved() {
+        if (generationActive_ && !dirty_) stopGeneration();
         if (!dirty_) return true;
         const auto answer = QMessageBox::question(this, "Unsaved changes",
             "This document has unsaved changes. Do you want to save them?",
@@ -554,9 +555,9 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         if (openWatcher_.isRunning()) discardGenerationResult_ = true;
         generationActive_ = false;
         stopButton_->setEnabled(false);
-        dirty_ = true;
-        setWindowTitle("DX Studio *");
-        codecLabel_->setText("Partial generation");
+        dirty_ = !view_->digits().isEmpty();
+        setWindowTitle(dirty_ ? "DX Studio *" : "DX Studio");
+        codecLabel_->setText(view_->digits().isEmpty() ? "Generation stopped" : "Partial generation");
         statusBar()->showMessage("Stopped displaying generated digits. Visible digits remain in the document.", 6000);
     }
 
