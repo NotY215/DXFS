@@ -33,6 +33,7 @@ constexpr int    DPR            = 80;
 constexpr size_t MAX_BUFFER     = 1000000000ULL;
 constexpr UINT_PTR TIMER_CARET  = 1;
 constexpr UINT_PTR TIMER_GEN    = 2;
+constexpr UINT_PTR TIMER_OPEN   = 3;
 constexpr UINT     GEN_SLICE_MS = 25;
 constexpr size_t   GEN_ITER_PER_CHK = 64;
 
@@ -43,7 +44,7 @@ enum {
     IDM_GEN_PI, IDM_GEN_E, IDM_GEN_LCG, IDM_GEN_PATTERN,
     IDM_INFO, IDM_ABOUT,
     IDM_MODE_AUTO, IDM_MODE_PACKED, IDM_MODE_RLE,
-    IDM_MODE_PATTERN, IDM_MODE_CONSTANT, IDM_MODE_BLOCKED
+    IDM_MODE_PATTERN, IDM_MODE_CONSTANT, IDM_MODE_BLOCKED, IDM_DECIMAL
 };
 
 // ======================= streaming pi / e generators =======================
@@ -166,6 +167,11 @@ struct App {
     bool   insert  = true;
     bool   dirty   = false;
     bool   cursorVisible = true;
+    bool   showDecimalPoint = false;
+    bool   opening = false;
+    bool   openingConstant = false;
+    std::string openBuffer;
+    size_t openPosition = 0;
 
     bool   panning      = false;
     int    panAnchorY   = 0;
@@ -212,7 +218,7 @@ static std::string toU8(const std::wstring& w) {
                         s.data(), n, nullptr, nullptr);
     return s;
 }
-static int digitX(int c) { return c + c / 5; }
+static int digitX(int c) { return c + c / 5 + ((g.showDecimalPoint && c >= 1) ? 1 : 0); }
 
 // ==== LAZY ====
 static uint64_t totalDigits() {
@@ -420,6 +426,10 @@ static void paint(HDC hdc, int w, int h) {
             int x = digitsPx + digitX(c) * g.charW;
             wchar_t ch[2] = { (wchar_t)(unsigned char)buf[local], 0 };
             TextOutW(hdc, x, y, ch, 1);
+            if (g.showDecimalPoint && idx == 0) {
+                const wchar_t dot = L'.';
+                TextOutW(hdc, x + g.charW, y, &dot, 1);
+            }
         }
     }
 
@@ -513,7 +523,13 @@ static void paint(HDC hdc, int w, int h) {
             }
         }
         s += L"   |   ";
-        if (g.genState == App::GenState::Running) {
+        if (g.opening) {
+            s += L"[open] rendering ";
+            s += std::to_wstring(g.digits.size());
+            s += L" / ";
+            s += std::to_wstring(g.openBuffer.size());
+            s += L" digits...";
+        } else if (g.genState == App::GenState::Running) {
             s += L"[";
             s += toW(g.gen ? g.gen->name() : "gen");
             s += L"] computing ";
@@ -555,6 +571,9 @@ static void doNew() {
     g.blockReader.clearCache();
     g.cursor = 0; g.topLine = 0; g.dirty = false;
     g.lastConstantId = -1;
+    g.showDecimalPoint = false;
+    g.opening = false; g.openingConstant = false; g.openBuffer.clear(); g.openPosition = 0;
+    KillTimer(g.hwnd, TIMER_OPEN);
     resetEditHistory();
     g.message = "New file";
     refreshTitle();
@@ -631,6 +650,32 @@ static bool doSaveAs() {
     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if (!GetSaveFileNameW(&ofn)) return false;
     return doSaveTo(toU8(fn));
+}
+
+static void startOpenReveal(std::string decoded, const dx::File& file, const std::string& path) {
+    KillTimer(g.hwnd, TIMER_GEN);
+    g.gen.reset();
+    g.genState = App::GenState::Idle;
+    g.pendingGen = 0;
+    g.file = file;
+    g.path = path;
+    g.digits.clear();
+    g.openBuffer = std::move(decoded);
+    g.openPosition = 0;
+    g.opening = true;
+    g.openingConstant = false;
+    g.lazyMode = false;
+    g.blockReader.clearCache();
+    g.cursor = 0;
+    g.topLine = 0;
+    g.dirty = false;
+    g.lastConstantId = -1;
+    g.showDecimalPoint = false;
+    resetEditHistory();
+    refreshTitle();
+    updateScrollbar();
+    SetTimer(g.hwnd, TIMER_OPEN, 1, nullptr);
+    InvalidateRect(g.hwnd, nullptr, FALSE);
 }
 
 static void doOpen() {
@@ -753,6 +798,7 @@ static void startStreamingGen(int genId, size_t n) {
     g.blockReader.clearCache();
     g.cursor = 0; g.topLine = 0; g.dirty = true;
     g.lastConstantId = -1;
+    g.showDecimalPoint = true;
     resetEditHistory();
 
     g.gen       = std::move(gen);
