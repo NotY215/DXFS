@@ -100,19 +100,28 @@ bool BlockReader::open(std::vector<uint8_t>&& bytes, std::string* err) {
     uint32_t blockSize  = get32(16);
     uint32_t blockCount = get32(20);
 
-    if (blockSize == 0)  return fail("zero block size");
-    if (blockCount == 0) return fail("zero blocks");
+    if (blockSize == 0) return fail("zero block size");
 
-    uint64_t indexBytes = (uint64_t)blockCount * 8;
-    if (32 + indexBytes > bytes.size()) return fail("truncated block index");
+    // The index must describe exactly the number of blocks implied by count.
+    // This also permits a valid empty DXF2 file (count=0, blockCount=0).
+    const uint64_t expectedBlocks =
+        count / blockSize + ((count % blockSize) != 0 ? 1u : 0u);
+    if (expectedBlocks != blockCount) return fail("block count does not match digit count");
+
+    const uint64_t indexBytes = (uint64_t)blockCount * 8;
+    if (indexBytes > bytes.size() - 32) return fail("truncated block index");
 
     std::vector<uint64_t> offsets(blockCount);
-    for (uint32_t i = 0; i < blockCount; ++i) offsets[i] = get64(32 + (size_t)i * 8);
+    for (uint32_t i = 0; i < blockCount; ++i)
+        offsets[i] = get64(32 + (size_t)i * 8);
 
-    if (offsets[0] != 32 + indexBytes) return fail("block 0 offset wrong");
+    if (blockCount != 0 && offsets[0] != 32 + indexBytes)
+        return fail("block 0 offset wrong");
     for (uint32_t i = 0; i < blockCount; ++i) {
-        if (offsets[i] > bytes.size()) return fail("block offset past EOF");
-        if (i > 0 && offsets[i] < offsets[i - 1]) return fail("block offsets not monotonic");
+        if (offsets[i] < 32 + indexBytes || offsets[i] >= bytes.size())
+            return fail("block offset outside payload area");
+        if (i > 0 && offsets[i] <= offsets[i - 1])
+            return fail("block offsets are not strictly increasing");
     }
 
     bytes_      = std::move(bytes);
@@ -164,9 +173,8 @@ const std::string& BlockReader::getBlock(uint32_t idx) {
 
 std::string BlockReader::readRange(uint64_t start, uint64_t len) {
     if (!open_) return {};
-    if (start >= count_) return {};
-    if (start + len > count_) len = count_ - start;
-    if (len == 0) return {};
+    if (start >= count_ || len == 0) return {};
+    if (len > count_ - start) len = count_ - start;
 
     std::string out;
     out.reserve((size_t)len);
