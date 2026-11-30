@@ -852,6 +852,7 @@ private:
         progressBar_->setFixedWidth(120);
         stopButton_ = new QPushButton("Stop");
         stopButton_->setEnabled(false);
+        stopButton_->setVisible(false);
         statusBar()->addWidget(fileLabel_, 1);
         statusBar()->addWidget(countLabel_);
         statusBar()->addWidget(codecLabel_);
@@ -861,6 +862,7 @@ private:
         busyLabel_ = progressText_;
 
         connect(stopButton_, &QPushButton::clicked, this, [this] { stopGeneration(); });
+        revealTimer_.setTimerType(Qt::PreciseTimer);
         connect(&revealTimer_, &QTimer::timeout, this, [this] { revealNextChunk(); });
         connect(&openWatcher_, &QFutureWatcher<LoadedDocument>::finished, this, [this] {
             try {
@@ -1013,6 +1015,7 @@ private:
             generationActive_ = true;
             dirty_ = true;
             stopButton_->setEnabled(true);
+            stopButton_->setVisible(true);
             progressBar_->setRange(0, count);
             progressBar_->setValue(0);
             progressText_->setText(QString("Generating 0 / %1 digits").arg(count));
@@ -1021,11 +1024,12 @@ private:
             countLabel_->setText("0");
             setWindowTitle("DX Studio *");
             statusBar()->showMessage(QString("Live calculation: %1").arg(generator_->name()));
-            revealTimer_.start(1);
+            revealTimer_.start(5);
         } catch (const std::exception& e) {
             generator_.reset();
             generationActive_ = false;
             stopButton_->setEnabled(false);
+            stopButton_->setVisible(false);
             QMessageBox::critical(this, "Generation failed", e.what());
         }
     }
@@ -1071,6 +1075,7 @@ private:
                 revealTimer_.stop();
                 generationActive_ = false;
                 stopButton_->setEnabled(false);
+                stopButton_->setVisible(false);
                 generator_.reset();
                 progressBar_->setValue(progressBar_->maximum());
                 progressText_->setText(QString("Generation complete • %1 digits").arg(qlonglong(generationStable_)));
@@ -1092,6 +1097,7 @@ private:
         generationActive_ = false;
         generator_.reset();
         stopButton_->setEnabled(false);
+        stopButton_->setVisible(false);
         dirty_ = !view_->digits().isEmpty();
         setWindowTitle(dirty_ ? "DX Studio *" : "DX Studio");
         codecLabel_->setText(view_->digits().isEmpty() ? "Generation stopped" : "Partial generation");
