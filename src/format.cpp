@@ -484,7 +484,17 @@ std::string materialize(const File& f) {
         case Kind::Rle:     return decRle(f.payload, f.count);
         case Kind::Pattern: return decPattern(f.payload, f.count);
         case Kind::Lz:      return decLz(f.payload, f.count);
-        case Kind::Constant: return constantDigits(f.payload.empty() ? 0 : f.payload[0], f.count);
+        case Kind::Constant: {
+            if (f.payload.empty()) throw std::runtime_error("constant file has no generator id");
+            const bool decimal = f.payload.size() >= 2;
+            if (!decimal) return constantDigits(f.payload[0], f.count);
+            const size_t dotAt = f.payload[1];
+            if (f.count == 0 || dotAt == 0 || dotAt >= f.count)
+                throw std::runtime_error("invalid constant decimal marker");
+            std::string out = constantDigits(f.payload[0], f.count - 1);
+            out.insert(dotAt, 1, '.');
+            return out;
+        }
         case Kind::Lcg: {
             uint64_t s = 0;
             for (size_t i = 0; i < 8 && i < f.payload.size(); ++i)
@@ -498,44 +508,57 @@ std::string materialize(const File& f) {
 
 File encode(const std::string& raw, const std::string& mode) {
     std::string digits = normalizeDigitStream(raw);
-    const size_t n = digits.size();
+    const size_t outputCount = digits.size();
+    const size_t dotAt = digits.find('.');
+    const bool decimal = dotAt != std::string::npos;
+    std::string numeric;
+    numeric.reserve(digits.size() - (decimal ? 1 : 0));
+    if (decimal) {
+        numeric.assign(digits.data(), dotAt);
+        numeric.append(digits.data() + dotAt + 1, digits.size() - dotAt - 1);
+    } else {
+        numeric = digits;
+    }
+    const size_t n = numeric.size();
 
-    auto mkConst = [n](uint8_t id) -> File {
-        File f; f.kind = Kind::Constant; f.count = n; f.payload.push_back(id); return f;
+    auto mkConst = [outputCount, decimal, dotAt](uint8_t id) -> File {
+        File f;
+        f.kind = Kind::Constant;
+        f.count = outputCount;
+        f.payload.push_back(id);
+        if (decimal) f.payload.push_back((uint8_t)dotAt);
+        return f;
     };
 
-    if (mode == "packed")  { File f; f.kind = Kind::Packed;  f.count = n; f.payload = encPacked(digits);  return f; }
-    if (mode == "rle")     { File f; f.kind = Kind::Rle;     f.count = n; f.payload = encRle(digits);     return f; }
-    if (mode == "pattern") { File f; f.kind = Kind::Pattern; f.count = n; f.payload = encPattern(digits); return f; }
-    if (mode == "lz")      { File f; f.kind = Kind::Lz; f.count = n; f.payload = encLz(digits); return f; }
+    if (mode == "packed")  { File f; f.kind = Kind::Packed;  f.count = outputCount; f.payload = encPacked(digits);  return f; }
+    if (mode == "rle")     { File f; f.kind = Kind::Rle;     f.count = outputCount; f.payload = encRle(digits);     return f; }
+    if (mode == "pattern") { File f; f.kind = Kind::Pattern; f.count = outputCount; f.payload = encPattern(digits); return f; }
+    if (mode == "lz")      { File f; f.kind = Kind::Lz; f.count = outputCount; f.payload = encLz(digits); return f; }
 
     if (mode == "pi" || mode == "e" || mode == "tau" || mode == "phi" ||
         mode == "sqrt2" || mode == "gamma" || mode == "delta_feig" ||
         mode == "alpha_feig" || mode == "zeta3" || mode == "constant") {
-
         uint8_t id = 0;
-        if (mode == "pi")        id = 0;
-        else if (mode == "e")    id = 1;
-        else if (mode == "tau")  id = 2;
-        else if (mode == "phi")  id = 3;
-        else if (mode == "sqrt2")id = 4;
-        else if (mode == "gamma")id = 5;
+        if (mode == "pi") id = 0;
+        else if (mode == "e") id = 1;
+        else if (mode == "tau") id = 2;
+        else if (mode == "phi") id = 3;
+        else if (mode == "sqrt2") id = 4;
+        else if (mode == "gamma") id = 5;
         else if (mode == "delta_feig") id = 6;
         else if (mode == "alpha_feig") id = 7;
-        else if (mode == "zeta3")id = 8;
+        else if (mode == "zeta3") id = 8;
 
         if (mode == "constant") {
-            for (uint8_t i = 0; i < 9; ++i) {
-                if (constantDigits(i, n) == digits) return mkConst(i);
-            }
+            for (uint8_t i = 0; i < 9; ++i)
+                if (constantDigits(i, n) == numeric) return mkConst(i);
             throw std::runtime_error("digits do not match any known constant");
         }
-        if (constantDigits(id, n) != digits)
+        if (constantDigits(id, n) != numeric)
             throw std::runtime_error(std::string("digits do not match ") + mode);
         return mkConst(id);
     }
 
-    // auto: hardcoded prefixes for all nine constants
     static const struct { const char* pfx; uint8_t id; } KNOWN[] = {
         {"31415926535897932384626433832795", 0},
         {"27182818284590452353602874713527", 1},
@@ -549,16 +572,16 @@ File encode(const std::string& raw, const std::string& mode) {
     };
     if (n >= 32) {
         for (const auto& kn : KNOWN) {
-            if (std::memcmp(digits.data(), kn.pfx, 32) != 0) continue;
-            if (constantDigits(kn.id, n) == digits) return mkConst(kn.id);
+            if (std::memcmp(numeric.data(), kn.pfx, 32) != 0) continue;
+            if (constantDigits(kn.id, n) == numeric) return mkConst(kn.id);
             break;
         }
     }
 
-    File a{Kind::Packed,  n, encPacked(digits)};
-    File b{Kind::Rle,     n, encRle(digits)};
-    File c{Kind::Pattern, n, encPattern(digits)};
-    File d{Kind::Lz, n, encLz(digits)};
+    File a{Kind::Packed, outputCount, encPacked(digits)};
+    File b{Kind::Rle, outputCount, encRle(digits)};
+    File c{Kind::Pattern, outputCount, encPattern(digits)};
+    File d{Kind::Lz, outputCount, encLz(digits)};
     const File* best = &a;
     if (b.payload.size() < best->payload.size()) best = &b;
     if (c.payload.size() < best->payload.size()) best = &c;
