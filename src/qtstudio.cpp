@@ -6,6 +6,15 @@
 #include <QApplication>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QKeySequence>
+#include <QMenu>
+#include <QResizeEvent>
+#include <QScrollBar>
+#include <QTimer>
 #include <QFutureWatcher>
 #include <QInputDialog>
 #include <QLabel>
@@ -24,6 +33,8 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <functional>
+#include <stdexcept>
 #include <limits>
 #include <string>
 #include <vector>
@@ -131,7 +142,7 @@ protected:
                 const qsizetype a = matchStart_ - start;
                 const qsizetype b = std::min<qsizetype>(count, a + matchLength_);
                 const int x1 = left + fm.horizontalAdvance(digits_.left(int(a)));
-                const int x2 = left + fm.horizontalAdvance(digits_.mid(int(a), int(b - a)));
+                const int x2 = x1 + fm.horizontalAdvance(digits_.mid(int(a), int(b - a)));
                 painter.fillRect(QRect(x1, y, x2, lineHeight), QColor("#254a73"));
             }
             painter.setPen(QColor("#dbe7ff"));
@@ -162,6 +173,8 @@ public:
         applyTheme();
         statusBar()->showMessage("Ready");
     }
+
+    void openInitialFile(const QString& path) { openPath(path); }
 
 private:
     DigitView* view_ = nullptr;
@@ -317,12 +330,16 @@ private:
         statusBar()->showMessage(text);
     }
 
-    void openFile() {
-        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS file", {}, "DXFS and digit files (*.dx *.txt);;All files (*)");
+    void openPath(const QString& path) {
         if (path.isEmpty()) return;
         currentPath_ = path;
         setBusy("Opening and decoding in background...");
         openWatcher_.setFuture(QtConcurrent::run([path] { return readDxFile(path); }));
+    }
+
+    void openFile() {
+        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS file", {}, "DXFS and digit files (*.dx *.txt);;All files (*)");
+        if (!path.isEmpty()) openPath(path);
     }
 
     void generate(uint8_t id) {
@@ -381,10 +398,7 @@ int main(int argc, char* argv[]) {
     window.show();
     if (argc > 1) {
         const QString path = QString::fromLocal8Bit(argv[1]);
-        QMetaObject::invokeMethod(&window, [&window, path] {
-            Q_UNUSED(path);
-            // Opening through the normal file action keeps the UI thread non-blocking.
-        }, Qt::QueuedConnection);
+        QTimer::singleShot(0, &window, [&window, path] { window.openInitialFile(path); });
     }
     return app.exec();
 }
