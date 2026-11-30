@@ -593,7 +593,7 @@ static bool doSaveTo(const std::string& p) {
     try {
         std::vector<uint8_t> bytes;
 
-        if (g.mode == "auto" && g.lastConstantId >= 0) {
+        if (g.lastConstantId >= 0 && g.showDecimalPoint) {
             // fast path for freshly-generated pi / e
             dx::File f;
             f.kind = dx::Kind::Constant;
@@ -729,6 +729,8 @@ static void doOpen() {
             g.path = p;
             g.cursor = 0; g.topLine = 0; g.dirty = false;
             g.lastConstantId = -1;
+            g.showDecimalPoint = false;
+            updateDecimalMenu();
             resetEditHistory();
             char buf[256];
             std::snprintf(buf, sizeof buf,
