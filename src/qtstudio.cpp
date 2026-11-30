@@ -479,7 +479,7 @@ public:
     void appendDigits(const QString& chunk) { digits_ += chunk; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); viewport()->update(); }
     void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
 
-    void selectAll() { if (lazyReader_) return; anchor_ = 0; cursor_ = digits_.size(); viewport()->update(); }
+    void selectAll() { if (lazyReader_) return; anchor_ = 0; cursor_ = digits_.size(); if (onStateChange_) onStateChange_(); viewport()->update(); }
     void copySelection() const {
         if (anchor_ != cursor_) QApplication::clipboard()->setText(digits_.mid(int(std::min(anchor_, cursor_)), int(std::abs(cursor_ - anchor_))));
     }
@@ -504,6 +504,7 @@ public:
         cursor_ = qsizetype(std::min<uint64_t>(totalCount(), position));
         anchor_ = cursor_;
         ensureCursorVisible();
+        if (onStateChange_) onStateChange_();
         setFocus();
         viewport()->update();
     }
@@ -566,7 +567,7 @@ protected:
                 case Qt::Key_PageDown: cursor_ = std::min<qsizetype>(digits_.size(), cursor_ + qsizetype(verticalScrollBar()->pageStep()) * DigitsPerRow); break;
                 case Qt::Key_Home: cursor_ = mods.testFlag(Qt::ControlModifier) ? 0 : (cursor_ / DigitsPerRow) * DigitsPerRow; break;
                 case Qt::Key_End: cursor_ = mods.testFlag(Qt::ControlModifier) ? digits_.size() : std::min<qsizetype>(digits_.size(), (cursor_ / DigitsPerRow + 1) * DigitsPerRow); break;
-                case Qt::Key_Insert: insertMode_ = !insertMode_; viewport()->update(); return;
+                case Qt::Key_Insert: insertMode_ = !insertMode_; if (onStateChange_) onStateChange_(); viewport()->update(); return;
                 case Qt::Key_Backspace:
                     if (anchor_ != cursor_) { replaceSelection(QString()); changedText = true; }
                     else if (cursor_ > 0) { anchor_ = cursor_ - 1; replaceSelection(QString()); changedText = true; }
@@ -616,6 +617,7 @@ protected:
         updateScrollbars();
         ensureCursorVisible();
         if (onChange_) onChange_();
+        if (onStateChange_) onStateChange_();
         viewport()->update();
     }
     void mousePressEvent(QMouseEvent* event) override {
@@ -782,7 +784,7 @@ private:
             dirty_ = true;
             lastGeneratorId_ = -1;
             setWindowTitle("DX Studio *");
-            countLabel_->setText(QString("%1 digits • %2").arg(qlonglong(view_->totalCount())).arg(view_->insertMode() ? "INS" : "OVR"));
+            countLabel_->setText(QString("pos %1 / %2 • %3").arg(qulonglong(view_->cursorPosition())).arg(qulonglong(view_->totalCount())).arg(view_->insertMode() ? "INS" : "OVR"));
             codecLabel_->setText("Modified");
         });
         setCentralWidget(view_);
@@ -1144,7 +1146,7 @@ private:
                 dirty_ = true;
                 lastGeneratorId_ = -1;
                 setWindowTitle("DX Studio *");
-                countLabel_->setText(QString::number(qlonglong(generated.size())));
+                countLabel_->setText(QString("pos 1 / %1 • INS").arg(qlonglong(generated.size())));
                 codecLabel_->setText(QString("LCG • seed %1").arg(seed));
                 progressText_->setText(QString("Generated %1 digits").arg(qlonglong(generated.size())));
             }
@@ -1167,7 +1169,7 @@ private:
         dirty_ = true;
         lastGeneratorId_ = -1;
         setWindowTitle("DX Studio *");
-        countLabel_->setText(QString::number(count));
+        countLabel_->setText(QString("pos 1 / %1 • INS").arg(count));
         codecLabel_->setText("Repeating pattern");
         progressText_->setText(QString("Generated %1 digits").arg(count));
     }
