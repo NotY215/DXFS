@@ -593,27 +593,27 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         const QString path = QFileDialog::getSaveFileName(this, "Export document", "digits.txt",
             "Text (*.txt);;Markdown (*.md);;CSV (*.csv);;JSON (*.json);;HTML (*.html);;XML (*.xml);;All files (*)");
         if (path.isEmpty()) return;
-        const QString data = view_->digits();
+        const QString digitData = view_->digits();
         const QString suffix = QFileInfo(path).suffix().toLower();
         QString output;
         if (suffix == "md") {
             output = "# DXFS digit data\n\n" + data + "\n";
         } else if (suffix == "csv") {
             output = "index,value\n";
-            for (qsizetype i = 0; i < data.size(); ++i)
-                if (data[i] != QLatin1Char('.'))
-                    output += QString::number(qlonglong(i + 1)) + "," + data[i] + "\n";
+            for (qsizetype i = 0; i < digitData.size(); ++i)
+                if (digitData[i] != QLatin1Char('.'))
+                    output += QString::number(qlonglong(i + 1)) + "," + digitData[i] + "\n";
         } else if (suffix == "json") {
-            QString escaped = data;
+            QString escaped = digitData;
             escaped.replace("\\", "\\\\");
             escaped.replace("\"", "\\\"");
             output = "{\n  \"type\": \"dxfs-digit-stream\",\n  \"data\": \"" + escaped + "\"\n}\n";
         } else if (suffix == "html") {
-            output = "<!doctype html><html><head><meta charset=\"utf-8\"><title>DXFS export</title></head><body><pre>" + data.toHtmlEscaped() + "</pre></body></html>";
+            output = "<!doctype html><html><head><meta charset=\"utf-8\"><title>DXFS export</title></head><body><pre>" + digitData.toHtmlEscaped() + "</pre></body></html>";
         } else if (suffix == "xml") {
             output = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<dxfs-data>" + data.toHtmlEscaped() + "</dxfs-data>\n";
         } else {
-            output = data;
+            output = digitData;
         }
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly)) { QMessageBox::critical(this, "Export failed", file.errorString()); return; }
@@ -622,7 +622,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             QMessageBox::critical(this, "Export failed", file.errorString());
             return;
         }
-        statusBar()->showMessage(QString("Exported %1 characters to %2").arg(qlonglong(data.size())).arg(QFileInfo(path).fileName()), 5000);
+        statusBar()->showMessage(QString("Exported %1 characters to %2").arg(qlonglong(digitData.size())).arg(QFileInfo(path).fileName()), 5000);
     }
 
 protected:
