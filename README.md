@@ -58,6 +58,12 @@ dxtool unpack pi.dx pi.txt
 
 No additional compression codec is being introduced in this performance-focused stage. The existing generator representation remains the preferred compact representation for supported constants when the input matches exactly. Arbitrary input continues to use the existing lossless codecs.
 
+## DX Studio file workflow
+
+DX Studio opens DXFS `.dx` containers and exports the visible digit stream to TXT, Markdown, CSV, JSON, HTML, or XML. New documents are digit-stream documents and support numeric characters plus a decimal point. The current DXFS format is not a general-purpose arbitrary-text or binary archive format.
+
+The desktop generator calculates on a worker thread and then reveals the result in viewport chunks with a live digit counter. The Stop control stops the reveal and discards a calculation result that has not finished; cooperative cancellation inside the mathematical algorithms remains future work. The decimal-point display option places the decimal after the first digit.
+
 ## Performance direction
 
 Current work focuses on faster .dx opening, background decoding and generation, responsive digit rendering, efficient scrolling and searching, and profiling arbitrary-precision calculations. DX Studio paints only visible digit rows rather than creating an individual UI element for every digit. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
