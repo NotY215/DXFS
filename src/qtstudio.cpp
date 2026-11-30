@@ -302,7 +302,7 @@ private:
         auto* generateMenu = menuBar()->addMenu("&Generate");
         const std::pair<QString, uint8_t> constants[] = {
             {"Pi (π)", 0}, {"Euler's number (e)", 1}, {"Tau (τ)", 2},
-            {"Golden ratio (φ)", 3}, {"Square root of 2", 4}, {"Apéry's constant ζ(3)", 8}
+            {"Golden ratio (φ)", 3}, {"Square root of 2", 4}, {"Euler-Mascheroni constant (γ)", 5}, {"Feigenbaum delta (δ)", 6}, {"Feigenbaum alpha (α)", 7}, {"Apéry's constant ζ(3)", 8}
         };
         for (const auto& item : constants)
             addAction(generateMenu, item.first, QKeySequence(), [this, id = item.second] { generate(id); });
