@@ -178,22 +178,15 @@ public:
         return *this;
     }
 
-    // Reserve once and append fixed-width limbs to avoid repeated reallocations.
     std::string toDecimal(size_t width = 0) const {
         if (L.empty()) return std::string(width, '0');
-        std::string s;
-        s.reserve((std::max)(width, L.size() * 9));
-        s += std::to_string(L.back());
-        char chunk[9];
+        std::string s = std::to_string(L.back());
         for (size_t i = L.size() - 1; i-- > 0;) {
-            uint32_t v = L[i];
-            for (int j = 8; j >= 0; --j) {
-                chunk[j] = char('0' + (v % 10));
-                v /= 10;
-            }
-            s.append(chunk, sizeof(chunk));
+            std::string part = std::to_string(L[i]);
+            s += std::string(9 - part.size(), '0');
+            s += part;
         }
-        if (s.size() < width) s.insert(0, width - s.size(), '0');
+        if (s.size() < width) s = std::string(width - s.size(), '0') + s;
         return s;
     }
 };
