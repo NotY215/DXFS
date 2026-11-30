@@ -399,6 +399,7 @@ struct Zeta3Gen : SeriesGen {
 
 struct App {
     HWND   hwnd = nullptr;
+    HWND   benchmarkButton = nullptr;
     HFONT  hFont = nullptr;
     int charW = 8, charH = 16, lineH = 18;
 
@@ -1501,6 +1502,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE:
         g.hwnd = hwnd;
+        g.benchmarkButton = CreateWindowExW(0, L"BUTTON", L"Benchmark",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            0, 0, 112, 28, hwnd, (HMENU)IDM_BENCHMARK,
+            GetModuleHandleW(nullptr), nullptr);
         createFont();
         measureFont();
         SetTimer(hwnd, TIMER_CARET, 530, nullptr);
@@ -1510,6 +1515,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
         g.clientW = LOWORD(lp);
         g.clientH = HIWORD(lp);
+        if (g.benchmarkButton)
+            MoveWindow(g.benchmarkButton, (std::max)(8, g.clientW - 124), 6, 116, 28, TRUE);
         ensureCursorVisible();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
