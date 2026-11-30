@@ -441,6 +441,9 @@ public:
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+        caretTimer_.setInterval(530);
+        connect(&caretTimer_, &QTimer::timeout, this, [this] { caretVisible_ = !caretVisible_; viewport()->update(); });
+        caretTimer_.start();
     }
 
     void setDigits(QString digits) {
@@ -463,6 +466,7 @@ public:
         undoStack_.clear(); redoStack_.clear(); updateScrollbars(); viewport()->update();
     }
     bool isLazy() const { return bool(lazyReader_); }
+    bool insertMode() const { return insertMode_; }
     uint64_t totalCount() const { return lazyReader_ ? lazyCount_ : uint64_t(digits_.size()); }
     QString materializeAll() const {
         if (!lazyReader_) return digits_;
@@ -552,8 +556,13 @@ protected:
             switch (event->key()) {
                 case Qt::Key_Left: cursor_ = std::max<qsizetype>(0, cursor_ - 1); break;
                 case Qt::Key_Right: cursor_ = std::min<qsizetype>(digits_.size(), cursor_ + 1); break;
-                case Qt::Key_Home: cursor_ = (cursor_ / DigitsPerRow) * DigitsPerRow; break;
-                case Qt::Key_End: cursor_ = std::min<qsizetype>(digits_.size(), (cursor_ / DigitsPerRow + 1) * DigitsPerRow); break;
+                case Qt::Key_Up: cursor_ = std::max<qsizetype>(0, cursor_ - DigitsPerRow); break;
+                case Qt::Key_Down: cursor_ = std::min<qsizetype>(digits_.size(), cursor_ + DigitsPerRow); break;
+                case Qt::Key_PageUp: cursor_ = std::max<qsizetype>(0, cursor_ - qsizetype(verticalScrollBar()->pageStep()) * DigitsPerRow); break;
+                case Qt::Key_PageDown: cursor_ = std::min<qsizetype>(digits_.size(), cursor_ + qsizetype(verticalScrollBar()->pageStep()) * DigitsPerRow); break;
+                case Qt::Key_Home: cursor_ = mods.testFlag(Qt::ControlModifier) ? 0 : (cursor_ / DigitsPerRow) * DigitsPerRow; break;
+                case Qt::Key_End: cursor_ = mods.testFlag(Qt::ControlModifier) ? digits_.size() : std::min<qsizetype>(digits_.size(), (cursor_ / DigitsPerRow + 1) * DigitsPerRow); break;
+                case Qt::Key_Insert: insertMode_ = !insertMode_; viewport()->update(); return;
                 case Qt::Key_Backspace:
                     if (anchor_ != cursor_) { replaceSelection(QString()); changedText = true; }
                     else if (cursor_ > 0) { anchor_ = cursor_ - 1; replaceSelection(QString()); changedText = true; }
@@ -588,7 +597,9 @@ protected:
     void replaceSelection(const QString& insertion) {
         pushUndo();
         const qsizetype lo = std::min(cursor_, anchor_);
-        const qsizetype hi = std::max(cursor_, anchor_);
+        qsizetype hi = std::max(cursor_, anchor_);
+        if (lo == hi && !insertMode_ && !insertion.isEmpty() && hi < digits_.size())
+            hi = std::min<qsizetype>(digits_.size(), hi + insertion.size());
         digits_.replace(int(lo), int(hi - lo), insertion);
         cursor_ = lo + insertion.size();
         anchor_ = cursor_;
@@ -672,7 +683,7 @@ protected:
             }
             painter.setPen(QColor("#dcdcdc"));
             painter.drawText(left, y + fm.ascent(), rowText);
-            if (cursor_ >= start && cursor_ < start + count) {
+            if (caretVisible_ && cursor_ >= start && cursor_ < start + count) {
                 const int col = int(cursor_ - start);
                 const int caretX = left + fm.horizontalAdvance(rowText.left(col));
                 painter.setPen(QPen(QColor("#f0f0f0"), 2));
@@ -685,6 +696,9 @@ private:
     QString digits_;
     std::shared_ptr<dx::BlockReader> lazyReader_;
     uint64_t lazyCount_ = 0;
+    QTimer caretTimer_;
+    bool caretVisible_ = true;
+    bool insertMode_ = true;
     qsizetype cursor_ = 0;
     qsizetype anchor_ = 0;
     QStringList undoStack_;
@@ -757,7 +771,7 @@ private:
             dirty_ = true;
             lastGeneratorId_ = -1;
             setWindowTitle("DX Studio *");
-            countLabel_->setText(QString("%1 digits").arg(qlonglong(view_->digits().size())));
+            countLabel_->setText(QString("%1 digits • %2").arg(qlonglong(view_->totalCount())).arg(view_->insertMode() ? "INS" : "OVR"));
             codecLabel_->setText("Modified");
         });
         setCentralWidget(view_);
@@ -828,7 +842,7 @@ private:
         });
 
         fileLabel_ = new QLabel("Untitled");
-        countLabel_ = new QLabel("0 digits");
+        countLabel_ = new QLabel("0 digits • INS");
         codecLabel_ = new QLabel("codec=auto");
         progressText_ = new QLabel("Ready");
         progressBar_ = new QProgressBar;
