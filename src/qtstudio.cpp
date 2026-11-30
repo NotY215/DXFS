@@ -29,6 +29,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QProgressBar>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QStatusBar>
@@ -236,6 +237,14 @@ public:
         buildUi();
         applyTheme();
         statusBar()->showMessage("Ready");
+        setWindowOpacity(0.0);
+        QTimer::singleShot(0, this, [this] {
+            auto* fade = new QPropertyAnimation(this, "windowOpacity", this);
+            fade->setDuration(240);
+            fade->setStartValue(0.0);
+            fade->setEndValue(1.0);
+            fade->start(QAbstractAnimation::DeleteWhenStopped);
+        });
     }
 
     void openInitialFile(const QString& path) { openPath(path); }
