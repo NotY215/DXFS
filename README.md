@@ -1,12 +1,21 @@
 # DXFS
 
-A digit-container file format and terminal editor, in C++17.
+A digit-container format, command-line utility, and desktop digit workspace written in C++20.
 
 **Honest math first:** 100,000 arbitrary decimal digits = 40.5 KiB of entropy,
 so they cannot fit in 1 KiB. DXFS instead stores *generators* — the smallest
 recipe that reproduces the digits — so 100k digits of π really do take 33 bytes.
 
+## Applications
+
+- **DX Studio** — Qt 6 desktop workspace for opening DXFS files, viewing digit streams, searching, generating supported constants, saving compressed files, and exporting digits.
+- **dxtool** — command-line pack, unpack, info, check, and generator utility.
+- **dxedit** — POSIX terminal editor retained for terminal workflows.
+
 ## Build
+
+See [docs/BUILDING.md](docs/BUILDING.md) for installing Qt 6 with aqt into `C:/Qt` and building the desktop application on Windows.
+
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -34,6 +43,10 @@ Binaries:
 # open either in the editor
 ./build/dxedit pi.dx
 ```
+
+## Performance direction
+
+The current development focus is faster .dx opening, background decoding and generation, responsive digit rendering, efficient scrolling and searching, and profiling arbitrary-precision calculations. No new compression methods are being added in this stage. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Codecs
 
