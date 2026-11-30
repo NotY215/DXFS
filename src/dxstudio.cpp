@@ -955,104 +955,33 @@ static bool doSaveAs() {
 }
 
 static void doOpen() {
+    if (g.opening || g.genState == App::GenState::Running) return;
     wchar_t fn[MAX_PATH] = L"";
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g.hwnd;
-    ofn.lpstrFilter =
-        L"DX Files (*.dx)\0*.dx\0Digit Text (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"DX Files (*.dx)\0*.dx\0Digit Text (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fn;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (!GetOpenFileNameW(&ofn)) return;
-
-    std::string p = toU8(fn);
-    FILE* f = fopen(p.c_str(), "rb");
-    if (!f) { g.message = "Cannot open " + p; return; }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    std::vector<unsigned char> bytes;
-    if (sz > 0) {
-        bytes.resize((size_t)sz);
-        size_t got = fread(bytes.data(), 1, (size_t)sz, f);
-        bytes.resize(got);
-    }
-    fclose(f);
-
-    if (bytes.size() >= 4 && std::memcmp(bytes.data(), "DXF2", 4) == 0) {
-        std::string err;
-        dx::BlockReader rd;
-        if (rd.open(bytes, &err)) {
-            g.blockReader = std::move(rd);
-            g.digits.clear();
-            g.lazyMode = true;
-            g.file = {};
-            g.file.kind = dx::Kind::Blocked;
-            g.file.count = g.blockReader.count();
-            g.path = p;
-            g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
-            g.lastConstantId = -1;
-            resetEditHistory();
-            char buf[200];
-            std::snprintf(buf, sizeof buf,
-                "Opened lazy: %llu digits, %u blocks",
-                (unsigned long long)g.blockReader.count(),
-                (unsigned)g.blockReader.blockCount());
-            g.message = buf;
-            refreshTitle();
-            ensureCursorVisible();
-            InvalidateRect(g.hwnd, nullptr, FALSE);
-            return;
-        }
-    }
-
-    std::string err;
-    auto parsed = dx::deserialize(bytes, &err);
-    if (!parsed) {
-        std::string txt(bytes.begin(), bytes.end());
-        try {
-            std::string norm = dx::normalizeDigitStream(txt);
-            if (!norm.empty()) {
-                g.lazyMode = false;
-                g.digits = norm;
-                g.file = dx::encode(norm, g.mode);
-                g.path = p;
-                g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
-                g.lastConstantId = -1;
-                resetEditHistory();
-                g.message = "Loaded text: " + std::to_string(norm.size()) + " chars";
-                refreshTitle();
-                ensureCursorVisible();
-                InvalidateRect(g.hwnd, nullptr, FALSE);
-                return;
-            }
-        }
-        catch (...) {}
-        g.message = "Load error: " + err;
-        return;
-    }
-
-    g.lazyMode = false;
-    g.file = *parsed;
-    if (g.file.kind == dx::Kind::Constant) {
-        g.message = "Materializing constant digits...";
-        InvalidateRect(g.hwnd, nullptr, FALSE);
-        UpdateWindow(g.hwnd);
-    }
-    g.digits = dx::materialize(g.file);
-    g.path = p;
-    g.cursor = 0; g.anchor = 0; g.topLine = 0; g.dirty = false;
-    if (g.file.kind == dx::Kind::Constant && !g.file.payload.empty())
-        g.lastConstantId = g.file.payload[0];
-    else
-        g.lastConstantId = -1;
-    resetEditHistory();
-    g.message = "Loaded " + std::to_string(g.digits.size()) + " digits (" +
-        dx::kindName(g.file.kind) + ")";
+    const std::string path = toU8(fn);
+    g.opening = true;
+    g.openBuffer.clear();
+    g.openPosition = 0;
+    g.message = "Opening file in background...";
+    g.openAlive = std::make_shared<std::atomic_bool>(true);
     refreshTitle();
-    ensureCursorVisible();
     InvalidateRect(g.hwnd, nullptr, FALSE);
+    const HWND hwnd = g.hwnd;
+    const auto alive = g.openAlive;
+    try {
+        std::thread([hwnd, path, alive]() { loadFileWorker(hwnd, path, alive); }).detach();
+    } catch (...) {
+        g.opening = false;
+        g.message = "Could not start file-loading worker";
+        InvalidateRect(g.hwnd, nullptr, FALSE);
+    }
 }
 
 // --------------------------------------------------------------------
