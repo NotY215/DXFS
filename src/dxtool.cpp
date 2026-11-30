@@ -37,7 +37,7 @@ static void usage() {
     std::puts(
         "dxtool — DX digit container utility\n"
         "\n"
-        "  dxtool pack   <in.txt> <out.dx> [--mode auto|packed|rle|pattern|lz|constant]\n"
+        "  dxtool pack   <in.txt> <out.dx>\n"
         "  dxtool unpack <in.dx>  <out.txt>\n"
         "  dxtool info   <in.dx>\n"
         "  dxtool check  <in.dx>\n"
@@ -50,7 +50,7 @@ static void usage() {
         "              pattern  -> digit string (default 3141592653)\n"
         "\n"
         "  LZ mode stores repeated sequences as backward position references.\n"
-        "  Digit streams may include one '.' which encodes as half a digit.\n"
+        "  ASCII text and digit streams are stored losslessly using native Packed storage.\n"
         "  Spaces, commas and underscores in input are ignored.\n");
 }
 
@@ -80,9 +80,8 @@ int main(int argc, char** argv) {
                 if (!std::strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
 
             std::string raw = readText(argv[2]);
-            std::string digits = dx::normalizeDigitStream(raw);
-
-            dx::File f = dx::encode(digits, mode);
+            // Preserve the complete input text. Packed handles ASCII text and digit streams.
+            dx::File f = dx::encode(raw, "packed");
             auto bytes = dx::serialize(f);
             writeBin(argv[3], bytes);
 
