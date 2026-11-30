@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QCloseEvent>
 #include <QApplication>
 #include <QFile>
@@ -487,6 +488,12 @@ public:
     void pasteClipboard() {
         QString text = QApplication::clipboard()->text();
         text.remove(QRegularExpression("[^0-9.]"));
+        const qsizetype lo = std::min(cursor_, anchor_);
+        const qsizetype hi = std::max(cursor_, anchor_);
+        const bool selectionContainsDot = digits_.mid(int(lo), int(hi - lo)).contains(QLatin1Char('.'));
+        if (digits_.contains(QLatin1Char('.')) && !selectionContainsDot) text.remove(QLatin1Char('.'));
+        const qsizetype firstDot = text.indexOf(QLatin1Char('.'));
+        if (firstDot >= 0) text.remove(firstDot + 1, text.size() - firstDot - 1);
         if (!text.isEmpty()) replaceSelection(text);
     }
     void undo() {
