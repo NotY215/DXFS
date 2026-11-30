@@ -103,6 +103,7 @@ public:
     }
 
     const QString& digits() const { return digits_; }
+    void appendDigits(const QString& chunk) { digits_ += chunk; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); viewport()->update(); }
     void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
 
     void findNext(const QString& query) {
@@ -355,9 +356,20 @@ private:
 
         connect(&openWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             try {
-                view_->setDigits(openWatcher_.result());
-                dirty_ = false;
-                setWindowTitle("DX Studio");
+                const QString result = openWatcher_.result();
+                if (generationActive_) {
+                    revealBuffer_ = result;
+                    revealPosition_ = 0;
+                    view_->setDigits(QString());
+                    progressBar_->setRange(0, int(result.size()));
+                    progressBar_->setValue(0);
+                    progressText_->setText(QString("Generated 0 / %1 digits").arg(qlonglong(result.size() - (result.contains(QString(".")) ? 1 : 0))));
+                    revealTimer_.start(12);
+                } else {
+                    view_->setDigits(result);
+                    dirty_ = false;
+                    setWindowTitle("DX Studio");
+                }
                 countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
                 fileLabel_->setText(currentPath_.isEmpty() ? "Generated data" : QFileInfo(currentPath_).fileName());
                 codecLabel_->setText("Decoded / ready");
