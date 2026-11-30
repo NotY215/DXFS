@@ -31,6 +31,7 @@ public:
     BlockReader() = default;
 
     bool open(const std::vector<uint8_t>& bytes, std::string* err = nullptr);
+    bool open(std::vector<uint8_t>&& bytes, std::string* err = nullptr);
     bool isOpen() const { return open_; }
 
     uint64_t count()      const { return count_; }
