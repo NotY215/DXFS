@@ -84,6 +84,27 @@ double effectiveDigitCount(const std::string& s) {
 static std::vector<uint8_t> encPacked(const std::string& d) {
     std::vector<uint8_t> out;
     const bool dot = hasDot(d);
+    const bool decimalOnly = std::all_of(d.begin(), d.end(), [](unsigned char c) {
+        return (c >= '0' && c <= '9') || c == '.';
+    });
+    if (!decimalOnly) {
+        // Flag 2: exact 7-bit ASCII packing. Supports every ASCII byte 0..127.
+        out.push_back(2);
+        uint32_t bits = 0;
+        unsigned available = 0;
+        for (unsigned char ch : d) {
+            if (ch > 0x7F) throw std::runtime_error("DX Packed text currently supports ASCII only");
+            bits |= uint32_t(ch) << available;
+            available += 7;
+            while (available >= 8) {
+                out.push_back(uint8_t(bits & 0xFF));
+                bits >>= 8;
+                available -= 8;
+            }
+        }
+        if (available) out.push_back(uint8_t(bits & 0xFF));
+        return out;
+    }
     out.push_back(dot ? 1 : 0);
 
     if (!dot) {
@@ -119,7 +140,23 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
     size_t pos = 1;
     uint64_t rem = count;
 
-    if (flag == 0) {
+    if (flag == 2) {
+        size_t produced = 0;
+        uint32_t bits = 0;
+        unsigned available = 0;
+        while (produced < count && pos < p.size()) {
+            bits |= uint32_t(p[pos++]) << available;
+            available += 8;
+            while (available >= 7 && produced < count) {
+                out.push_back(char(bits & 0x7F));
+                bits >>= 7;
+                available -= 7;
+                ++produced;
+            }
+        }
+        if (produced != count) throw std::runtime_error("truncated 7-bit packed payload");
+        return out;
+    } else if (flag == 0) {
         constexpr size_t PER = 19;
         while (rem > 0 && pos + 8 <= p.size()) {
             uint64_t v = 0;
@@ -508,6 +545,16 @@ std::string materialize(const File& f) {
 }
 
 File encode(const std::string& raw, const std::string& mode) {
+    const bool digitStream = std::all_of(raw.begin(), raw.end(), [](unsigned char c) {
+        return (c >= '0' && c <= '9') || c == '.';
+    }) && std::count(raw.begin(), raw.end(), '.') <= 1;
+    if (!digitStream) {
+        File textFile;
+        textFile.kind = Kind::Packed;
+        textFile.count = raw.size();
+        textFile.payload = encPacked(raw);
+        return textFile;
+    }
     std::string digits = normalizeDigitStream(raw);
     const size_t outputCount = digits.size();
     const size_t dotAt = digits.find('.');
