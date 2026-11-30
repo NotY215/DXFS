@@ -121,7 +121,7 @@ protected:
     void keyPressEvent(QKeyEvent* event) override {
         const QString typed = event->text();
         bool changed = false;
-        if (typed.size() == 1 && (typed[0].isDigit() || typed[0] == QLatin1Char('.'))) {
+        if (typed.size() == 1 && ((typed[0] >= QLatin1Char('0') && typed[0] <= QLatin1Char('9')) || typed[0] == QLatin1Char('.'))) {
             digits_.insert(cursor_, typed);
             ++cursor_;
             changed = true;
@@ -200,7 +200,7 @@ protected:
             }
             painter.setPen(QColor("#dbe7ff"));
             painter.drawText(left, y + fm.ascent(), digits_.mid(int(start), int(count)));
-            if (cursor_ >= start && cursor_ <= start + count) {
+            if (cursor_ >= start && cursor_ < start + count) {
                 const int col = int(cursor_ - start);
                 const int caretX = left + fm.horizontalAdvance(digits_.mid(int(start), col));
                 painter.setPen(QPen(QColor("#78b4ff"), 2));
