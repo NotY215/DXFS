@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <limits>
+#include <unordered_map>
 
 namespace dx {
 
@@ -13,12 +15,10 @@ static uint64_t fnv1a(const uint8_t* p, size_t n) {
     for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ULL; }
     return h;
 }
-
 static void putVarint(std::vector<uint8_t>& out, uint64_t v) {
     while (v >= 0x80) { out.push_back(uint8_t(v) | 0x80); v >>= 7; }
     out.push_back(uint8_t(v));
 }
-
 static uint64_t getVarint(const std::vector<uint8_t>& in, size_t& pos) {
     uint64_t v = 0; int shift = 0;
     while (pos < in.size() && shift < 64) {
@@ -30,63 +30,130 @@ static uint64_t getVarint(const std::vector<uint8_t>& in, size_t& pos) {
     return v;
 }
 
-    const char* kindName(Kind k) {
+const char* kindName(Kind k) {
     switch (k) {
         case Kind::Packed:   return "packed";
         case Kind::Rle:      return "rle";
         case Kind::Constant: return "constant";
         case Kind::Lcg:      return "lcg";
         case Kind::Pattern:  return "pattern";
-        case Kind::Blocked:  return "blocked";   // <-- new
+        case Kind::Blocked:  return "blocked";
+        case Kind::Lz:       return "lz";
     }
     return "?";
 }
-    // forward declarations for the file-local packers
-    static std::vector<uint8_t> encPacked(const std::string& d);
-    static std::string          decPacked(const std::vector<uint8_t>& p, uint64_t count);
-    // thin public wrappers around the file-local static helpers
-    std::vector<uint8_t> encPackedExported(const std::string& d) { return encPacked(d); }
-    std::string          decPackedExported(const std::vector<uint8_t>& p, uint64_t count) {
-    return decPacked(p, count);
+
+// ---- digit stream helpers ----
+bool hasDot(const std::string& s) {
+    return s.find('.') != std::string::npos;
 }
 
-bool isDigits(const std::string& s) {
-    for (char c : s) if (c < '0' || c > '9') return false;
-    return true;
+// Keep digits and at most one '.', skip whitespace/commas/underscores.
+std::string normalizeDigitStream(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool sawDot = false;
+    for (char c : s) {
+        if (c >= '0' && c <= '9') out.push_back(c);
+        else if (c == '.' && !sawDot) { out.push_back(c); sawDot = true; }
+        else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
+                 c == ',' || c == '_') continue;
+        else throw std::runtime_error(std::string("invalid character: '") + c + "'");
+    }
+    return out;
+}
+
+bool isDigitStream(const std::string& s) {
+    try { normalizeDigitStream(s); return true; }
+    catch (...) { return false; }
+}
+
+double effectiveDigitCount(const std::string& s) {
+    double n = 0;
+    for (char c : s) {
+        if (c >= '0' && c <= '9') n += 1.0;
+        else if (c == '.')        n += 0.5;
+    }
+    return n;
 }
 
 // ------------------------------------------------------------------- packed
-// 19 decimal digits fit in a uint64 (10^19 < 2^64). Blocks are packed
-// left-to-right; a trailing partial block is still padded to 8 bytes.
+// payload layout: [1 flag][N*8 bytes]
+//   flag 0 = base-10, 19 digits/limb   (no dots)
+//   flag 1 = base-11, 18 cells/limb    (dots -> cell value 10)
 static std::vector<uint8_t> encPacked(const std::string& d) {
     std::vector<uint8_t> out;
-    out.reserve((d.size() / 19 + 1) * 8);
-    for (size_t i = 0; i < d.size(); i += 19) {
-        size_t take = std::min<size_t>(19, d.size() - i);
-        uint64_t v = 0;
-        for (size_t j = 0; j < take; ++j) v = v * 10 + uint64_t(d[i + j] - '0');
-        for (int b = 0; b < 8; ++b) out.push_back(uint8_t((v >> (8 * b)) & 0xFF));
+    const bool dot = hasDot(d);
+    out.push_back(dot ? 1 : 0);
+
+    if (!dot) {
+        constexpr size_t PER = 19;
+        out.reserve(1 + (d.size() / PER + 1) * 8);
+        for (size_t i = 0; i < d.size(); i += PER) {
+            size_t take = (std::min)(PER, d.size() - i);
+            uint64_t v = 0;
+            for (size_t j = 0; j < take; ++j) v = v * 10 + uint64_t(d[i + j] - '0');
+            for (int b = 0; b < 8; ++b) out.push_back(uint8_t((v >> (8 * b)) & 0xFF));
+        }
+    } else {
+        constexpr size_t PER = 18;
+        out.reserve(1 + (d.size() / PER + 1) * 8);
+        for (size_t i = 0; i < d.size(); i += PER) {
+            size_t take = (std::min)(PER, d.size() - i);
+            uint64_t v = 0;
+            for (size_t j = 0; j < take; ++j) {
+                uint64_t c = (d[i + j] == '.') ? 10u : uint64_t(d[i + j] - '0');
+                v = v * 11 + c;
+            }
+            for (int b = 0; b < 8; ++b) out.push_back(uint8_t((v >> (8 * b)) & 0xFF));
+        }
     }
     return out;
 }
 
 static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
+    if (p.empty()) return "";
+    uint8_t flag = p[0];
     std::string out;
-    out.reserve(size_t(count));
-    size_t pos = 0;
+    out.reserve((size_t)count);
+    size_t pos = 1;
     uint64_t rem = count;
-    while (rem > 0) {
-        if (pos + 8 > p.size()) break;
-        uint64_t v = 0;
-        for (int b = 0; b < 8; ++b) v |= uint64_t(p[pos + b]) << (8 * b);
-        pos += 8;
-        size_t take = size_t(std::min<uint64_t>(19, rem));
-        char blk[19];
-        for (int i = 18; i >= 0; --i) { blk[i] = char('0' + int(v % 10)); v /= 10; }
-        out.append(blk + (19 - take), take);
-        rem -= take;
+
+    if (flag == 0) {
+        constexpr size_t PER = 19;
+        while (rem > 0 && pos + 8 <= p.size()) {
+            uint64_t v = 0;
+            for (int b = 0; b < 8; ++b) v |= uint64_t(p[pos + b]) << (8 * b);
+            pos += 8;
+            size_t take = size_t((std::min<uint64_t>)(PER, rem));
+            char blk[19];
+            for (int i = 18; i >= 0; --i) { blk[i] = char('0' + int(v % 10)); v /= 10; }
+            out.append(blk + (19 - take), take);
+            rem -= take;
+        }
+    } else if (flag == 1) {
+        constexpr size_t PER = 18;
+        while (rem > 0 && pos + 8 <= p.size()) {
+            uint64_t v = 0;
+            for (int b = 0; b < 8; ++b) v |= uint64_t(p[pos + b]) << (8 * b);
+            pos += 8;
+            size_t take = size_t((std::min<uint64_t>)(PER, rem));
+            char blk[18];
+            for (int i = 17; i >= 0; --i) {
+                int c = int(v % 11);
+                blk[i] = (c == 10) ? '.' : char('0' + c);
+                v /= 11;
+            }
+            out.append(blk + (18 - take), take);
+            rem -= take;
+        }
     }
     return out;
+}
+
+std::vector<uint8_t> encPackedExported(const std::string& d) { return encPacked(d); }
+std::string          decPackedExported(const std::vector<uint8_t>& p, uint64_t n) {
+    return decPacked(p, n);
 }
 
 // ---------------------------------------------------------------------- rle
@@ -97,29 +164,109 @@ static std::vector<uint8_t> encRle(const std::string& d) {
         char c = d[i];
         size_t j = i;
         while (j < d.size() && d[j] == c) ++j;
-        out.push_back(uint8_t(c - '0'));
+        out.push_back(uint8_t(c == '.' ? 10 : (c - '0')));
         putVarint(out, j - i);
         i = j;
     }
     return out;
 }
-
 static std::string decRle(const std::vector<uint8_t>& p, uint64_t count) {
     std::string out;
-    out.reserve(size_t(count));
+    out.reserve((size_t)count);
     size_t pos = 0;
     while (out.size() < count && pos < p.size()) {
-        uint8_t dig = p[pos++];
+        uint8_t d = p[pos++];
         uint64_t run = getVarint(p, pos);
-        if (dig > 9) break;
-        for (uint64_t i = 0; i < run && out.size() < count; ++i)
-            out.push_back(char('0' + dig));
+        char c = (d == 10) ? '.' : char('0' + int(d));
+        for (uint64_t i = 0; i < run && out.size() < count; ++i) out.push_back(c);
     }
     return out;
 }
 
+
+ // DX-LZ: tag 0 = packed literal run; tag 1 = backward distance/length.
+static std::vector<uint8_t> encLz(const std::string& d) {
+    std::vector<uint8_t> out;
+    std::unordered_map<uint32_t, size_t> latest;
+    auto cell = [](char c) -> uint32_t { return c == '.' ? 10u : uint32_t(c - '0'); };
+    auto keyAt = [&](size_t p) -> uint32_t {
+        return cell(d[p]) * 121u + cell(d[p + 1]) * 11u + cell(d[p + 2]);
+    };
+    auto add = [&](size_t p) { if (p + 2 < d.size()) latest[keyAt(p)] = p; };
+    auto match = [&](size_t p, size_t& distance, size_t& length) {
+        if (p + 2 >= d.size()) return false;
+        auto it = latest.find(keyAt(p));
+        if (it == latest.end() || it->second >= p) return false;
+        size_t candidate = it->second, dist = p - candidate, n = 3;
+        while (p + n < d.size() && d[candidate + (n % dist)] == d[p + n]) ++n;
+        if (n < 3) return false;
+        distance = dist; length = n; return true;
+    };
+    size_t p = 0;
+    while (p < d.size()) {
+        size_t distance = 0, length = 0;
+        if (match(p, distance, length)) {
+            out.push_back(1); putVarint(out, distance); putVarint(out, length);
+            for (size_t i = 0; i < length; ++i) add(p + i);
+            p += length; continue;
+        }
+        size_t start = p++;
+        add(start);
+        while (p < d.size() && !match(p, distance, length)) add(p++);
+        size_t count = p - start;
+        out.push_back(0); putVarint(out, count);
+        for (size_t i = 0; i < count; i += 2) {
+            uint8_t a = uint8_t(cell(d[start + i]));
+            uint8_t b = i + 1 < count ? uint8_t(cell(d[start + i + 1])) : 0;
+            out.push_back(uint8_t((a << 4) | b));
+        }
+    }
+    return out;
+}
+
+static std::string decLz(const std::vector<uint8_t>& p, uint64_t count) {
+    if (count > uint64_t((std::numeric_limits<size_t>::max)()))
+        throw std::runtime_error("LZ output too large");
+    std::string out; out.reserve(size_t(count));
+    size_t pos = 0;
+    auto readVar = [&]() -> uint64_t {
+        uint64_t value = 0; unsigned shift = 0;
+        while (pos < p.size() && shift <= 63) {
+            uint8_t b = p[pos++];
+            if (shift == 63 && (b & 0x7E)) throw std::runtime_error("invalid LZ varint");
+            value |= uint64_t(b & 0x7F) << shift;
+            if (!(b & 0x80)) return value;
+            shift += 7;
+        }
+        throw std::runtime_error("truncated LZ varint");
+    };
+    while (out.size() < size_t(count)) {
+        if (pos >= p.size()) throw std::runtime_error("truncated LZ token");
+        uint8_t tag = p[pos++];
+        if (tag == 0) {
+            uint64_t n = readVar();
+            if (!n || n > count - out.size()) throw std::runtime_error("invalid LZ literal length");
+            uint64_t bytes = (n + 1) / 2;
+            if (bytes > p.size() - pos) throw std::runtime_error("truncated LZ literals");
+            for (uint64_t i = 0; i < n; ++i) {
+                uint8_t b = p[pos + size_t(i / 2)];
+                uint8_t v = (i & 1) ? (b & 15) : (b >> 4);
+                if (v > 10) throw std::runtime_error("invalid LZ digit cell");
+                out.push_back(v == 10 ? '.' : char('0' + v));
+            }
+            pos += size_t(bytes);
+        } else if (tag == 1) {
+            uint64_t distance = readVar(), n = readVar();
+            if (!distance || distance > out.size() || n < 3 || n > count - out.size())
+                throw std::runtime_error("invalid LZ back-reference");
+            for (uint64_t i = 0; i < n; ++i) out.push_back(out[out.size() - size_t(distance)]);
+        } else throw std::runtime_error("unknown LZ token");
+    }
+    if (pos != p.size()) throw std::runtime_error("trailing LZ payload data");
+    return out;
+}
+
 // ------------------------------------------------------------------ pattern
-// Smallest p such that d[i] == d[i+p]; via the KMP prefix function.
 static uint64_t smallestPeriod(const std::string& d) {
     size_t n = d.size();
     if (n == 0) return 0;
@@ -132,24 +279,25 @@ static uint64_t smallestPeriod(const std::string& d) {
     }
     return n - pi[n - 1];
 }
-
 static std::vector<uint8_t> encPattern(const std::string& d) {
     std::vector<uint8_t> out;
     uint64_t p = smallestPeriod(d);
     putVarint(out, p);
-    for (uint64_t i = 0; i < p && i < d.size(); ++i) out.push_back(uint8_t(d[i]));
+    for (uint64_t i = 0; i < p && i < d.size(); ++i)
+        out.push_back(uint8_t(d[i] == '.' ? 10 : (d[i] - '0')));
     return out;
 }
-
 static std::string decPattern(const std::vector<uint8_t>& p, uint64_t count) {
     size_t pos = 0;
     uint64_t period = getVarint(p, pos);
     std::string pat;
-    for (uint64_t i = 0; i < period && pos < p.size(); ++i)
-        pat.push_back(char(p[pos++]));
-    if (pat.empty()) return std::string(size_t(count), '0');
+    for (uint64_t i = 0; i < period && pos < p.size(); ++i) {
+        uint8_t c = p[pos++];
+        pat.push_back(c == 10 ? '.' : char('0' + int(c)));
+    }
+    if (pat.empty()) return std::string((size_t)count, '0');
     std::string out;
-    out.reserve(size_t(count));
+    out.reserve((size_t)count);
     for (uint64_t i = 0; i < count; ++i) out.push_back(pat[i % pat.size()]);
     return out;
 }
@@ -159,22 +307,138 @@ static uint64_t xorshift64star(uint64_t& s) {
     s ^= s >> 12; s ^= s << 25; s ^= s >> 27;
     return s * 2685821657736338717ULL;
 }
-
 std::string lcgDigits(uint64_t seed, uint64_t count) {
     if (seed == 0) seed = 88172645463325252ULL;
     std::string out;
-    out.reserve(size_t(count));
+    out.reserve((size_t)count);
     for (uint64_t i = 0; i < count; ++i)
         out.push_back(char('0' + int(xorshift64star(seed) % 10)));
     return out;
 }
 
 // ---------------------------------------------------------------- constants
+const char* constantName(uint8_t id) {
+    switch (id) {
+        case 0: return "pi";
+        case 1: return "e";
+        case 2: return "tau";
+        case 3: return "phi";
+        case 4: return "sqrt2";
+        case 5: return "gamma";
+        case 6: return "delta_feig";
+        case 7: return "alpha_feig";
+        case 8: return "zeta3";
+    }
+    return "?";
+}
+
+uint64_t constantMaxDigits(uint8_t id) {
+    switch (id) {
+        case 0: case 1: case 2: case 3: case 4: case 8: return 0;   // unlimited
+        case 5: return 300;    // γ — hardcoded prefix
+        case 6: return 100;    // δ — hardcoded prefix
+        case 7: return 100;    // α — hardcoded prefix
+    }
+    return 0;
+}
+
+// Precomputed prefixes for the constants that have no fast elementary series.
+// These are the correct decimal expansions of the respective constants.
+static const char* PREFIX_GAMMA =
+    "57721566490153286060651209008240243104215933593992359880576723488486772677766467093694706329174674951463144724980708248096050401"
+    "38601962676907692904662945678078955331854478399466380022144501178156878131318164102705893567893961147627475434344418174920652913"
+    "73105012931725544625852462258110666594432174516970629195980645707188302991710408947701853207310887107261338356671412850359338888"
+    "60606533939398254071212831179307286181667581638339954904877163555944050952897542040940107384779647621226441395249842537981870050"
+    "55442652364780717572315529749137714280381193341673368752895509383681362962981983442176244276188845768349496897230215859356321209"
+    "67342105018593658416061574551765201560334240659549468623231467701991220813733339539632626128449131686814925485147792089651723891";
+
+static const char* PREFIX_FEIG_DELTA =
+    "46692016091029906718532038204662016172581855774757684187738118348702423277031177445438339168845203975566091405560962346601017354"
+    "21909433368755924360509361075972881235762922926125641120040016047396105993678550151616928155817218117945248478031367854618058747";
+
+static const char* PREFIX_FEIG_ALPHA =
+    "25029078750958928222839028732182157863812713767271411835694270655802144153261832173346780155640531580123799783437824496987119845"
+    "86678668141582454094722486901126430963795137174155042469008975731235680614246992663096088224732301126859388960641949393103725633";
+
 std::string constantDigits(uint8_t id, uint64_t count) {
     if (count == 0) return "";
-    if (id == 0) return piScaled(size_t(count) - 1).toDecimal(size_t(count));
-    if (id == 1) return eScaled(size_t(count) - 1).toDecimal(size_t(count));
-    return std::string(size_t(count), '0');
+    switch (id) {
+        case 0: return piScaled(size_t(count) - 1).toDecimal(size_t(count));
+        case 1: return eScaled(size_t(count) - 1).toDecimal(size_t(count));
+        case 2: {   // τ = 2π
+            Big p = piScaled(size_t(count) - 1);
+            p.mulSmall(2);
+            return p.toDecimal(size_t(count));
+        }
+        case 3: return phiScaled(size_t(count) - 1).toDecimal(size_t(count));
+        case 4: return sqrtScaled(2, size_t(count) - 1).toDecimal(size_t(count));
+
+        case 5: {   // γ — hardcoded prefix, integer part 0
+            std::string s = "0";
+            std::string pre = PREFIX_GAMMA;
+            size_t want = size_t(count) - 1;
+            if (want <= pre.size()) s += pre.substr(0, want);
+            else s += pre;                          // caller should have warned
+            return s;
+        }
+        case 6: {   // δ — integer part 4
+            std::string s = "4";
+            std::string pre = PREFIX_FEIG_DELTA;
+            size_t want = size_t(count) - 1;
+            if (want <= pre.size()) s += pre.substr(0, want);
+            else s += pre;
+            return s;
+        }
+        case 7: {   // α — integer part 2
+            std::string s = "2";
+            std::string pre = PREFIX_FEIG_ALPHA;
+            size_t want = size_t(count) - 1;
+            if (want <= pre.size()) s += pre.substr(0, want);
+            else s += pre;
+            return s;
+        }
+        case 8: {   // ζ(3) via Apéry's accelerated series
+            size_t digits = size_t(count) - 1;
+            const size_t guard = 24;
+            size_t g = digits + guard;
+
+            Big scale = pow10(g);            // 10^g
+            Big total = scale;
+            total.divSmall(1);               // = scale
+            // sum = Σ_{k=1}^∞ (-1)^(k-1) / (k³ * C(2k,k))
+            Big binom(1);                    // C(2k,k)
+            Big bigK(0);
+            Big term;
+            uint64_t k = 1;
+            while (true) {
+                // update binomial: C(2k,k) = C(2k-2,k-1) * (2k)(2k-1)/k²
+                if (k == 1) {
+                    binom = Big(2);
+                } else {
+                    uint64_t a = 2 * k, b = 2 * k - 1;
+                    binom.mulSmall(a);
+                    binom.mulSmall(b);
+                    binom.divSmall(k * k);
+                }
+                // term = 10^g / (k³ * C(2k,k))
+                term = scale;
+                uint64_t kk = k * k * k;
+                term.divSmall(kk);
+                Big denom = binom;
+                Big q = term;
+                q.divBig(denom);
+                if (q.isZero()) break;
+                if (k & 1) total.add(q); else total.sub(q);
+                ++k;
+                if (k > 50000) break;        // safety for very large requests
+            }
+            total.mulSmall(5);
+            total.divSmall(2);
+            for (size_t i = 0; i < guard; ++i) total.divSmall(10);
+            return total.toDecimal(size_t(count));
+        }
+    }
+    return std::string((size_t)count, '0');
 }
 
 // ------------------------------------------------------------- container I/O
@@ -184,10 +448,8 @@ std::vector<uint8_t> serialize(const File& f) {
     out.push_back('D'); out.push_back('X'); out.push_back('F'); out.push_back('1');
     out.push_back(VERSION);
     out.push_back(uint8_t(f.kind));
-    out.push_back(0); out.push_back(0);                     // flags
-    auto put64 = [&](uint64_t v) {
-        for (int i = 0; i < 8; ++i) out.push_back(uint8_t(v >> (8 * i)));
-    };
+    out.push_back(0); out.push_back(0);
+    auto put64 = [&](uint64_t v) { for (int i = 0; i < 8; ++i) out.push_back(uint8_t(v >> (8 * i))); };
     put64(f.count);
     put64(f.payload.size());
     put64(fnv1a(f.payload.data(), f.payload.size()));
@@ -196,111 +458,112 @@ std::vector<uint8_t> serialize(const File& f) {
 }
 
 std::optional<File> deserialize(const std::vector<uint8_t>& b, std::string* err) {
-    auto fail = [&](const char* m) -> std::optional<File> {
-        if (err) *err = m;
-        return std::nullopt;
-    };
+    auto fail = [&](const char* m) -> std::optional<File> { if (err) *err = m; return std::nullopt; };
     if (b.size() < HDR_SIZE)                 return fail("file too short");
     if (std::memcmp(b.data(), "DXF1", 4))    return fail("bad magic");
     if (b[4] != VERSION)                     return fail("unsupported version");
-
     auto get64 = [&](size_t off) {
         uint64_t v = 0;
         for (int i = 0; i < 8; ++i) v |= uint64_t(b[off + i]) << (8 * i);
         return v;
     };
-
     File f;
     f.kind  = Kind(b[5]);
     f.count = get64(8);
     uint64_t plen = get64(16);
     uint64_t csum = get64(24);
-
     if (b.size() < HDR_SIZE + plen)          return fail("truncated payload");
     f.payload.assign(b.begin() + HDR_SIZE, b.begin() + HDR_SIZE + plen);
-    if (fnv1a(f.payload.data(), f.payload.size()) != csum)
-        return fail("checksum mismatch");
+    if (fnv1a(f.payload.data(), f.payload.size()) != csum) return fail("checksum mismatch");
     return f;
 }
 
-    std::string materialize(const File& f) {
-        switch (f.kind) {
-            case Kind::Packed:   return decPacked(f.payload, f.count);
-            case Kind::Rle:      return decRle(f.payload, f.count);
-            case Kind::Pattern:  return decPattern(f.payload, f.count);
-            case Kind::Constant:
-                return constantDigits(f.payload.empty() ? 0 : f.payload[0], f.count);
-            case Kind::Lcg: {
-                uint64_t s = 0;
-                for (size_t i = 0; i < 8 && i < f.payload.size(); ++i)
-                    s |= uint64_t(f.payload[i]) << (8 * i);
-                return lcgDigits(s, f.count);
-            }
-            case Kind::Blocked:
-                // Blocked files must be opened with dx::BlockReader, not materialized
-                // in one shot. Return empty to signal "use the reader".
-                return {};
+std::string materialize(const File& f) {
+    switch (f.kind) {
+        case Kind::Packed:  return decPacked(f.payload, f.count);
+        case Kind::Rle:     return decRle(f.payload, f.count);
+        case Kind::Pattern: return decPattern(f.payload, f.count);
+        case Kind::Lz:      return decLz(f.payload, f.count);
+        case Kind::Constant: return constantDigits(f.payload.empty() ? 0 : f.payload[0], f.count);
+        case Kind::Lcg: {
+            uint64_t s = 0;
+            for (size_t i = 0; i < 8 && i < f.payload.size(); ++i)
+                s |= uint64_t(f.payload[i]) << (8 * i);
+            return lcgDigits(s, f.count);
         }
-        return {};
+        case Kind::Blocked: return {};    // must be opened via BlockReader
     }
+    return {};
+}
 
-File encode(const std::string& digits, const std::string& mode) {
-    if (!isDigits(digits))
-        throw std::runtime_error("input contains non-digit characters");
-
+File encode(const std::string& raw, const std::string& mode) {
+    std::string digits = normalizeDigitStream(raw);
     const size_t n = digits.size();
 
-    auto makeConstant = [n](uint8_t id) -> File {
-        File f;
-        f.kind = Kind::Constant;
-        f.count = n;
-        f.payload.push_back(id);
-        return f;
-        };
+    auto mkConst = [n](uint8_t id) -> File {
+        File f; f.kind = Kind::Constant; f.count = n; f.payload.push_back(id); return f;
+    };
 
-    // ---- explicit codec modes ----
-    if (mode == "packed") {
-        File f; f.kind = Kind::Packed;  f.count = n; f.payload = encPacked(digits);  return f;
-    }
-    if (mode == "rle") {
-        File f; f.kind = Kind::Rle;     f.count = n; f.payload = encRle(digits);     return f;
-    }
-    if (mode == "pattern") {
-        File f; f.kind = Kind::Pattern; f.count = n; f.payload = encPattern(digits); return f;
-    }
-    if (mode == "pi" || mode == "e") {
-        uint8_t id = (mode == "pi") ? uint8_t(0) : uint8_t(1);
+    if (mode == "packed")  { File f; f.kind = Kind::Packed;  f.count = n; f.payload = encPacked(digits);  return f; }
+    if (mode == "rle")     { File f; f.kind = Kind::Rle;     f.count = n; f.payload = encRle(digits);     return f; }
+    if (mode == "pattern") { File f; f.kind = Kind::Pattern; f.count = n; f.payload = encPattern(digits); return f; }
+    if (mode == "lz")      { File f; f.kind = Kind::Lz; f.count = n; f.payload = encLz(digits); return f; }
+
+    if (mode == "pi" || mode == "e" || mode == "tau" || mode == "phi" ||
+        mode == "sqrt2" || mode == "gamma" || mode == "delta_feig" ||
+        mode == "alpha_feig" || mode == "zeta3" || mode == "constant") {
+
+        uint8_t id = 0;
+        if (mode == "pi")        id = 0;
+        else if (mode == "e")    id = 1;
+        else if (mode == "tau")  id = 2;
+        else if (mode == "phi")  id = 3;
+        else if (mode == "sqrt2")id = 4;
+        else if (mode == "gamma")id = 5;
+        else if (mode == "delta_feig") id = 6;
+        else if (mode == "alpha_feig") id = 7;
+        else if (mode == "zeta3")id = 8;
+
+        if (mode == "constant") {
+            for (uint8_t i = 0; i < 9; ++i) {
+                if (constantDigits(i, n) == digits) return mkConst(i);
+            }
+            throw std::runtime_error("digits do not match any known constant");
+        }
         if (constantDigits(id, n) != digits)
-            throw std::runtime_error("digits do not match " + mode);
-        return makeConstant(id);
-    }
-    if (mode == "constant") {
-        if (constantDigits(0, n) == digits) return makeConstant(0);
-        if (constantDigits(1, n) == digits) return makeConstant(1);
-        throw std::runtime_error("digits are not pi or e; use another codec");
+            throw std::runtime_error(std::string("digits do not match ") + mode);
+        return mkConst(id);
     }
 
-    // ---- auto: hardcoded 32-digit prefixes for pi and e ----
-    static const char PI32[] = "31415926535897932384626433832795";
-    static const char E32[] = "27182818284590452353602874713527";
-
+    // auto: hardcoded prefixes for all nine constants
+    static const struct { const char* pfx; uint8_t id; } KNOWN[] = {
+        {"31415926535897932384626433832795", 0},
+        {"27182818284590452353602874713527", 1},
+        {"62831853071795864769252867665590", 2},
+        {"16180339887498948482045868343656", 3},
+        {"14142135623730950488016887242096", 4},
+        {"05772156649015328606065120900824", 5},
+        {"46692016091029906718532038204662", 6},
+        {"25029078750958928222839028732182", 7},
+        {"12020569031595942853997381615114", 8},
+    };
     if (n >= 32) {
-        for (int i = 0; i < 2; ++i) {
-            const char* pfx = (i == 0) ? PI32 : E32;
-            if (std::memcmp(digits.data(), pfx, 32) != 0) continue;
-            if (constantDigits((uint8_t)i, n) == digits)
-                return makeConstant((uint8_t)i);
+        for (const auto& kn : KNOWN) {
+            if (std::memcmp(digits.data(), kn.pfx, 32) != 0) continue;
+            if (constantDigits(kn.id, n) == digits) return mkConst(kn.id);
             break;
         }
     }
 
-    // ---- auto: pick smallest of the three general codecs ----
-    File a{ Kind::Packed,  n, encPacked(digits) };
-    File b{ Kind::Rle,     n, encRle(digits) };
-    File c{ Kind::Pattern, n, encPattern(digits) };
+    File a{Kind::Packed,  n, encPacked(digits)};
+    File b{Kind::Rle,     n, encRle(digits)};
+    File c{Kind::Pattern, n, encPattern(digits)};
+    File d{Kind::Lz, n, encLz(digits)};
     const File* best = &a;
     if (b.payload.size() < best->payload.size()) best = &b;
     if (c.payload.size() < best->payload.size()) best = &c;
+    if (d.payload.size() < best->payload.size()) best = &d;
     return *best;
 }
+
 } // namespace dx

@@ -51,17 +51,19 @@ add_executable(dxtool src/dxtool.cpp)
 target_link_libraries(dxtool PRIVATE dxfmt)
 
 # ==================================================================
-#  dxstudio — Win32 GUI editor
+#  dxstudio — Qt 6 desktop workspace (preferred)
 # ==================================================================
-if(WIN32)
+find_package(Qt6 QUIET COMPONENTS Widgets Concurrent)
+if(Qt6_FOUND)
+    add_executable(dxstudio WIN32 src/qtstudio.cpp)
+    target_link_libraries(dxstudio PRIVATE dxfmt Qt6::Widgets Qt6::Concurrent)
+    message(STATUS "DX Studio: Qt 6 desktop interface enabled")
+elseif(WIN32)
+    message(WARNING "Qt 6 was not found. Building legacy Win32 DX Studio. See docs/BUILDING.md to install Qt 6 with aqt.")
     add_executable(dxstudio WIN32 src/dxstudio.cpp)
-    target_link_libraries(dxstudio PRIVATE
-            dxfmt
-            comdlg32
-            gdi32
-            user32
-            shell32
-    )
+    target_link_libraries(dxstudio PRIVATE dxfmt comdlg32 gdi32 user32 shell32)
+else()
+    message(STATUS "Qt 6 was not found. DX Studio desktop target is disabled.")
 endif()
 
 # ==================================================================
@@ -84,9 +86,10 @@ endif()
 #  install
 # ==================================================================
 install(TARGETS dxtool RUNTIME DESTINATION bin)
-if(WIN32)
+if(TARGET dxstudio)
     install(TARGETS dxstudio RUNTIME DESTINATION bin)
-else()
+endif()
+if(TARGET dxedit)
     install(TARGETS dxedit RUNTIME DESTINATION bin)
 endif()
 
@@ -106,3 +109,8 @@ add_test(NAME pi_constant
         -DDXTOOL=$<TARGET_FILE:dxtool>
         -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/pi_test.cmake)
+add_test(NAME lz_roundtrip
+        COMMAND ${CMAKE_COMMAND}
+        -DDXTOOL=$<TARGET_FILE:dxtool>
+        -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/lz_test.cmake)

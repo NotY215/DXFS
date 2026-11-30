@@ -10,19 +10,22 @@ namespace dx {
     inline constexpr size_t  HDR_SIZE = 32;
 
     enum class Kind : uint8_t {
-        Packed   = 0,
+        Packed   = 0,   // base-10 (19 digits/limb) or base-11 (18 cells/limb) with flag byte
         Rle      = 1,
         Constant = 2,
         Lcg      = 3,
         Pattern  = 4,
-        Blocked  = 5,   // <-- new
+        Blocked  = 5,
+    Lz       = 6,   // dictionary references to earlier digit sequences
     };
 
-    // Exported so blockstore.cpp can reuse the base-10^19 packing.
-    std::vector<uint8_t> encPackedExported(const std::string& d);
-    std::string          decPackedExported(const std::vector<uint8_t>& p, uint64_t count);
-
     const char* kindName(Kind k);
+
+    // Constant ids
+    //   0 = π      1 = e      2 = τ      3 = φ      4 = √2
+    //   5 = γ      6 = δ      7 = α      8 = ζ(3)
+    const char* constantName(uint8_t id);
+    uint64_t    constantMaxDigits(uint8_t id);  // 0 = unlimited
 
     struct File {
         Kind                 kind  = Kind::Packed;
@@ -30,18 +33,25 @@ namespace dx {
         std::vector<uint8_t> payload;
     };
 
-    bool isDigits(const std::string& s);
+    // A "digit string" is digits 0-9 optionally interleaved with '.'.
+    // The parser also accepts ',' and '_' and skips them.
+    bool isDigitStream(const std::string& s);
+    bool hasDot(const std::string& s);
+    std::string normalizeDigitStream(const std::string& s);
+    double effectiveDigitCount(const std::string& s);   // '.' counts as 0.5
 
-    // Container I/O
     std::vector<uint8_t> serialize(const File& f);
     std::optional<File>  deserialize(const std::vector<uint8_t>& bytes,
                                      std::string* err = nullptr);
 
-    // Digits <-> source
     std::string materialize(const File& f);
     File        encode(const std::string& digits, const std::string& mode = "auto");
 
-    // Raw generators (used by `:gen` and constant codecs)
+    // expose packed primitives for blockstore.cpp
+    std::vector<uint8_t> encPackedExported(const std::string& d);
+    std::string          decPackedExported(const std::vector<uint8_t>& p, uint64_t count);
+
+    // Generators
     std::string constantDigits(uint8_t id, uint64_t count);
     std::string lcgDigits(uint64_t seed, uint64_t count);
 

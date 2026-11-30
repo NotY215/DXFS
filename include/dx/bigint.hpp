@@ -6,7 +6,6 @@
 
 namespace dx {
 
-// Minimal unsigned big integer, base 10^9 limbs (little-endian).
 class Big {
 public:
     static constexpr uint32_t BASE = 1000000000u;
@@ -26,7 +25,7 @@ public:
     }
 
     Big& add(const Big& o) {
-        size_t n = std::max(L.size(), o.L.size());
+        size_t n = (std::max)(L.size(), o.L.size());
         L.resize(n, 0);
         uint64_t carry = 0;
         for (size_t i = 0; i < n; ++i) {
@@ -38,7 +37,6 @@ public:
         return *this;
     }
 
-    // requires *this >= o
     Big& sub(const Big& o) {
         int64_t borrow = 0;
         for (size_t i = 0; i < L.size(); ++i) {
@@ -73,15 +71,129 @@ public:
         return uint32_t(rem);
     }
 
+    Big& mulBig(const Big& o) {
+        if (isZero() || o.isZero()) { L.clear(); return *this; }
+        std::vector<uint64_t> tmp(L.size() + o.L.size() + 1, 0);
+        for (size_t i = 0; i < L.size(); ++i) {
+            uint64_t carry = 0;
+            for (size_t j = 0; j < o.L.size(); ++j) {
+                uint64_t cur = tmp[i + j] + uint64_t(L[i]) * o.L[j] + carry;
+                tmp[i + j] = cur % BASE;
+                carry = cur / BASE;
+            }
+            size_t k = i + o.L.size();
+            while (carry) {
+                uint64_t cur = tmp[k] + carry;
+                tmp[k] = cur % BASE;
+                carry = cur / BASE;
+                ++k;
+            }
+        }
+        L.resize(tmp.size());
+        for (size_t i = 0; i < tmp.size(); ++i) L[i] = uint32_t(tmp[i]);
+        trim();
+        return *this;
+    }
+
+    // Returns the quotient; writes the remainder to `r`. Does not modify *this.
+    // Knuth TAOCP Vol 2, Algorithm 4.3.1D.
+    Big divmodBig(const Big& divisor, Big& r) const {
+        Big q;
+        r = *this;
+
+        if (divisor.isZero()) return q;
+        if (cmp(r, divisor) < 0) return q;   // q = 0, r = *this
+
+        // Normalize so the top limb of v is >= BASE/2.
+        uint64_t D = 1;
+        if (divisor.L.back() < BASE / 2)
+            D = BASE / (uint64_t(divisor.L.back()) + 1);
+
+        Big vv = divisor; vv.mulSmall(D);
+        Big u  = r;       u.mulSmall(D);
+        u.L.push_back(0);   // guard limb
+
+        const int n = (int)vv.L.size();
+        const int m = (int)u.L.size() - n - 1;
+        if (m < 0) { r = *this; return q; }
+
+        q.L.assign((size_t)m + 1, 0);
+
+        for (int j = m; j >= 0; --j) {
+            // Estimate the next quotient digit.
+            uint64_t num = uint64_t(u.L[j + n]) * BASE + u.L[j + n - 1];
+            uint64_t qhat = num / vv.L[n - 1];
+            uint64_t rhat = num % vv.L[n - 1];
+
+            // Correct the estimate (at most a couple of iterations in practice).
+            while (qhat >= BASE ||
+                   (n >= 2 && qhat * uint64_t(vv.L[n - 2]) > BASE * rhat + u.L[j + n - 2])) {
+                --qhat;
+                rhat += vv.L[n - 1];
+                if (rhat >= BASE) break;
+            }
+
+            // u[j .. j+n] -= qhat * vv
+            int64_t borrow = 0;
+            uint64_t carry = 0;
+            for (int i = 0; i < n; ++i) {
+                uint64_t p = qhat * uint64_t(vv.L[i]) + carry;
+                carry = p / BASE;
+                int64_t s = int64_t(u.L[j + i]) - int64_t(p % BASE) - borrow;
+                if (s < 0) { s += BASE; borrow = 1; } else borrow = 0;
+                u.L[j + i] = uint32_t(s);
+            }
+            int64_t s = int64_t(u.L[j + n]) - int64_t(carry) - borrow;
+            if (s < 0) { s += BASE; borrow = 1; } else borrow = 0;
+            u.L[j + n] = uint32_t(s);
+
+            // If we overshot, add back one multiple of vv.
+            if (borrow) {
+                --qhat;
+                carry = 0;
+                for (int i = 0; i < n; ++i) {
+                    uint64_t t = uint64_t(u.L[j + i]) + vv.L[i] + carry;
+                    u.L[j + i] = uint32_t(t % BASE);
+                    carry = t / BASE;
+                }
+                u.L[j + n] = uint32_t(u.L[j + n] + carry);
+            }
+
+            q.L[j] = uint32_t(qhat);
+        }
+
+        q.trim();
+
+        // Denormalize the remainder.
+        r.L.assign(u.L.begin(), u.L.begin() + n);
+        r.trim();
+        if (D != 1) r.divSmall(D);
+
+        return q;
+    }
+
+    Big& divBig(const Big& divisor) {
+        Big rem;
+        *this = divmodBig(divisor, rem);
+        return *this;
+    }
+
+    // Reserve once and append fixed-width limbs to avoid repeated reallocations.
     std::string toDecimal(size_t width = 0) const {
         if (L.empty()) return std::string(width, '0');
-        std::string s = std::to_string(L.back());
+        std::string s;
+        s.reserve((std::max)(width, L.size() * 9));
+        s += std::to_string(L.back());
+        char chunk[9];
         for (size_t i = L.size() - 1; i-- > 0;) {
-            std::string part = std::to_string(L[i]);
-            s += std::string(9 - part.size(), '0');
-            s += part;
+            uint32_t v = L[i];
+            for (int j = 8; j >= 0; --j) {
+                chunk[j] = char('0' + (v % 10));
+                v /= 10;
+            }
+            s.append(chunk, sizeof(chunk));
         }
-        if (s.size() < width) s = std::string(width - s.size(), '0') + s;
+        if (s.size() < width) s.insert(0, width - s.size(), '0');
         return s;
     }
 };
@@ -93,7 +205,7 @@ inline Big pow10(size_t n) {
     return r;
 }
 
-// floor(arctan(1/x) * 10^digits)  -- fixed point, truncated series
+// ---- π / e ----
 inline Big arctanInv(uint64_t x, size_t digits) {
     Big term = pow10(digits);
     term.divSmall(x);
@@ -111,8 +223,6 @@ inline Big arctanInv(uint64_t x, size_t digits) {
     }
     return sum;
 }
-
-// Machin: pi = 16*atan(1/5) - 4*atan(1/239)
 inline Big piScaled(size_t k) {
     const size_t guard = 24;
     size_t g = k + guard;
@@ -122,8 +232,6 @@ inline Big piScaled(size_t k) {
     for (size_t i = 0; i < guard; ++i) a.divSmall(10);
     return a;
 }
-
-// e = sum 1/k!
 inline Big eScaled(size_t k) {
     const size_t guard = 24;
     size_t g = k + guard;
@@ -138,6 +246,55 @@ inline Big eScaled(size_t k) {
     }
     for (size_t i = 0; i < guard; ++i) sum.divSmall(10);
     return sum;
+}
+
+// ---- integer square root ----
+// floor(sqrt(n)) via Newton, using the fixed divmodBig above.
+inline Big isqrt(const Big& n) {
+    if (n.isZero()) return Big(0);
+    if (n.L.size() == 1 && n.L[0] < 4) return Big(n.L[0] >= 1 ? 1 : 0);
+
+    // Initial guess: 10^ceil(digits/2)
+    size_t digits = (n.L.size() - 1) * 9;
+    {
+        uint32_t top = n.L.back();
+        while (top) { ++digits; top /= 10; }
+    }
+    Big x = pow10((digits + 1) / 2);
+
+    for (int iter = 0; iter < 200; ++iter) {
+        Big rem;
+        Big q = n.divmodBig(x, rem);
+        Big xn = x;
+        xn.add(q);
+        xn.divSmall(2);
+        if (Big::cmp(xn, x) >= 0) break;
+        x = std::move(xn);
+    }
+    return x;
+}
+
+// sqrt(N) * 10^digits
+inline Big sqrtScaled(uint64_t N, size_t digits) {
+    if (digits == 0) return Big(0);
+    const size_t guard = 20;
+    size_t g = digits + guard;
+    Big A = pow10(2 * g);
+    A.mulSmall(N);
+    Big r = isqrt(A);
+    for (size_t i = 0; i < guard; ++i) r.divSmall(10);
+    return r;
+}
+
+inline Big phiScaled(size_t digits) {
+    const size_t guard = 20;
+    size_t g = digits + guard;
+    Big s5 = sqrtScaled(5, g);
+    Big one = pow10(g);
+    s5.add(one);
+    s5.divSmall(2);
+    for (size_t i = 0; i < guard; ++i) s5.divSmall(10);
+    return s5;
 }
 
 } // namespace dx
