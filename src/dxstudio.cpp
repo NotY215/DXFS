@@ -466,7 +466,7 @@ static void loadFileWorker(HWND hwnd, std::string path,
         std::ifstream in(result->path, std::ios::binary | std::ios::ate);
         if (!in) throw std::runtime_error("Cannot open file");
         const std::streamoff end = in.tellg();
-        if (end < 0 || uint64_t(end) > uint64_t(MAX_BUFFER) * 8ULL)
+        if (end < 0 || uint64_t(end) > uint64_t(MAX_BUFFER) * 2ULL + 1048576ULL)
             throw std::runtime_error("File is too large to open");
         std::vector<uint8_t> bytes((size_t)end);
         in.seekg(0, std::ios::beg);
@@ -476,6 +476,8 @@ static void loadFileWorker(HWND hwnd, std::string path,
             std::string err;
             if (!result->blockReader.open(std::move(bytes), &err))
                 throw std::runtime_error(err.empty() ? "Invalid DXF2 file" : err);
+            if (result->blockReader.count() > MAX_BUFFER)
+                throw std::runtime_error("DXF2 digit count exceeds the editor buffer limit");
             result->lazy = true;
             result->file.kind = dx::Kind::Blocked;
             result->file.count = result->blockReader.count();
