@@ -1,13 +1,28 @@
 # DXFS
 
-DXFS is a digit-container format and editor written in C++20. It stores numeric
-streams using compact codecs or generator descriptions, then reconstructs the
-original data when opened.
+DXFS is a native character-and-digit storage format and editor written in C++20.
+A `.dx` file stores supported ASCII character sequences in DXFS's own Packed
+representation. It is not intended to be a wrapper around an intermediate
+TXT, DOCX, PDF or archive file.
 
-**Generator storage:** 100,000 digits of π can be represented by a compact
-constant-generator record instead of storing all 100,000 digits. This is a
-reproducible generator representation, not general-purpose compression of
-arbitrary data.
+## Native Packed storage
+
+DXFS currently supports ASCII bytes (0..127), including digits, letters,
+spaces, punctuation, symbols and ASCII control characters.
+
+- Digit-only streams retain the existing base-10 packed representation.
+- Digit streams containing a decimal point retain the existing base-11 packed representation.
+- General ASCII text uses continuous 7-bit packing.
+- The decoder reconstructs the exact original byte sequence.
+- The DX container header and checksum are included in every size measurement.
+
+The 7-bit representation stores eight ASCII characters in seven bytes when
+the bitstream is full. The DX header creates fixed overhead, so very small
+inputs can be larger as `.dx` than as `.txt`. This is a representation
+trade-off, not a claim that every possible input can be made smaller.
+
+Older DX codec kinds remain readable for backward compatibility. DX Studio's
+current save path writes the native Packed representation only.
 
 ## Build
 
@@ -17,8 +32,6 @@ Requirements:
 - A C++20 compiler
 - Windows: Visual Studio 2022 or another supported MSVC toolchain
 - POSIX: a C++20 compiler for the terminal editor
-
-Configure and build:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -31,84 +44,66 @@ The build produces:
 - **Windows:** `bin/dxtool.exe` and `bin/dxstudio.exe`
 - **POSIX:** `bin/dxtool` and `bin/dxedit`
 
-DX Studio is the native Win32 editor. The current application does not require
-Qt.
+DX Studio uses the native Win32 UI and does not require Qt.
 
-## Quick tour
+## Usage
 
 ```sh
-# Pack a digit text file
+# Store ASCII text or a digit stream in native DX format
 dxtool pack input.txt output.dx
 
-# Reconstruct a DX file as text
+# Reconstruct the exact stored text
 dxtool unpack output.dx restored.txt
 
-# Store 100,000 digits of pi as a generator description
+# Generate mathematical digit sequences
 dxtool gen pi 100000 pi.dx
 
 # Inspect a DX file
 dxtool info pi.dx
 ```
 
-## Storage methods
-
-| Method | Representation | Best suited for |
-|---|---|---|
-| Packed | Groups decimal cells into compact integer words | General digit streams |
-| RLE | Repeated digit plus run length | Long repeated runs |
-| Pattern | One repeating period | Repeating sequences |
-| LZ | Packed literals and backward references | Repeated substrings |
-| Constant | Generator identifier and requested digit count | Supported mathematical constants |
-| LCG | Seed and sequence length | Reproducible pseudo-random streams |
-| Blocked (DXF2) | Indexed independently decodable blocks | Large files and range-based reading |
-
-The `auto` mode compares the applicable ordinary codecs. Generator storage is
-used when the input is explicitly represented as a supported constant
-generator. LZ can also be selected explicitly with `--mode lz`.
-
-Constant-generator records can also preserve a decimal point without expanding
-the generated digits. The generator ID remains one byte and an optional second
-payload byte stores the decimal-point position. For example, a π record with a
-decimal point is 34 bytes total (32-byte header + 2-byte payload), compared
-with 33 bytes when no decimal point is present. The digit count includes the
-visible decimal point. Existing one-byte constant records remain readable.
-
 ## DX Studio
 
-DX Studio is the Windows desktop editor. It retains the native Win32 UI and
-does not depend on the experimental Qt interface.
+DX Studio retains its existing editing, undo/redo, search, navigation,
+streaming generation of mathematical constants, LCG generation and repeating
+pattern generation.
 
-Current performance work includes:
+All DX Studio saves now use native Packed storage. Generated values are
+materialized and stored as actual data; saving no longer substitutes a
+generator descriptor for the generated characters.
 
-- Background file reading and decoding so the window remains responsive.
-- Progressive display of decoded content after the background load completes.
-- Constant-generator files reopening through the streaming generator.
-- Batched digit rendering to reduce repeated full-buffer redraw work.
-- Prefix-only decimal conversion for live previews of supported generators.
-- Lazy DXF2 block access for large files, avoiding full materialization at open.
-- Decimal-point preservation in ordinary packed DX files.
+### Benchmark
 
-The editor enforces its configured digit-buffer limit. DXF2 files that declare
-more digits than the editor can safely handle are rejected before being shown.
+The Benchmark button and Tools > Benchmark Character Storage command:
 
-## DXF2 block format
+- Generate 100,000 random printable ASCII characters.
+- Write `random_sample.txt` and `random_sample.dx` under
+  `%TEMP%\\DXFS_Benchmark`.
+- Verify exact reconstruction by decoding the generated DX file.
+- Compare complete TXT and DX file sizes, including the DX header.
+- Report uppercase/lowercase letters, digits, spaces and symbols.
+- Report each generated character's frequency and its 7-bit payload cost.
+- Write a full report to `benchmark_report.txt` and display it in a
+  scrollable report window.
 
-DXF2 stores a digit count, block size, block count, and an offset index followed
-by independently packed blocks. The reader validates the index before accepting
-the file, including block-count consistency, payload bounds, and strictly
-increasing offsets. Empty blocked files are valid.
+The benchmark is a randomized printable-ASCII test, not a universal claim
+about every file or Unicode text.
+
+## Compatibility and limits
+
+The current native text representation supports ASCII only. Bytes above
+0x7F are rejected rather than silently changed. Unicode support requires a
+future format design that preserves the original encoded bytes exactly.
+
+Existing RLE, Pattern, Constant, LCG, LZ and Blocked files remain supported
+by the reader where applicable. They are not selected by the current DX
+Studio save operation.
 
 ## Tests
 
-CTest includes:
-
-- Packed round-trip
-- π generator output
-- LZ round-trip
-- Decimal-point round-trip
-- DXF2 block index and empty-file validation
-
-Run all configured tests with:
+CTest includes packed digit round-trip, ASCII text round-trip, π generator
+output, legacy LZ reader round-trip, decimal-point round-trip and DXF2
+block-store validation.
 
 ```sh
 ctest --test-dir build -C Release --output-on-failure
