@@ -947,8 +947,12 @@ static bool doSaveTo(const std::string& p) {
 
         FILE* f = fopen(p.c_str(), "wb");
         if (!f) { g.message = "Cannot write " + p; return false; }
-        fwrite(bytes.data(), 1, bytes.size(), f);
-        fclose(f);
+        const size_t written = fwrite(bytes.data(), 1, bytes.size(), f);
+        const int closeResult = fclose(f);
+        if (written != bytes.size() || closeResult != 0) {
+            g.message = "Write failed: " + p;
+            return false;
+        }
         g.path = p;
         g.dirty = false;
 
