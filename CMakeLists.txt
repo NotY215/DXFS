@@ -118,8 +118,6 @@ add_test(NAME decimal_roundtrip
         -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/decimal_test.cmake)
 
-add_test(NAME empty_blocked_roundtrip
-        COMMAND ${CMAKE_COMMAND}
-        -DDXTOOL=$<TARGET_FILE:dxtool>
-        -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/empty_blocked_test.cmake)
+add_executable(dxblockstore_test tests/blockstore_test.cpp)
+target_link_libraries(dxblockstore_test PRIVATE dxfmt)
+add_test(NAME blockstore_validation COMMAND $<TARGET_FILE:dxblockstore_test>)
