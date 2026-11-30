@@ -1,70 +1,110 @@
 # DXFS
 
-A digit-container file format and terminal editor, in C++17.
+DXFS is a digit-container format and editor written in C++20. It stores numeric
+streams using compact codecs or generator descriptions, then reconstructs the
+original data when opened.
 
-**Honest math first:** 100,000 arbitrary decimal digits = 40.5 KiB of entropy,
-so they cannot fit in 1 KiB. DXFS instead stores *generators* — the smallest
-recipe that reproduces the digits — so 100k digits of π really do take 33 bytes.
+**Generator storage:** 100,000 digits of π can be represented by a compact
+constant-generator record instead of storing all 100,000 digits. This is a
+reproducible generator representation, not general-purpose compression of
+arbitrary data.
 
 ## Build
 
+Requirements:
+
+- CMake 3.20 or newer
+- A C++20 compiler
+- Windows: Visual Studio 2022 or another supported MSVC toolchain
+- POSIX: a C++20 compiler for the terminal editor
+
+Configure and build:
+
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-ctest --test-dir build --output-on-failure
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-Binaries:
+The build produces:
 
-* `build/dxtool` — pack / unpack / info / gen / check
-* `build/dxedit` — full-screen digit editor (POSIX)
+- **Windows:** `bin/dxtool.exe` and `bin/dxstudio.exe`
+- **POSIX:** `bin/dxtool` and `bin/dxedit`
+
+DX Studio is the native Win32 editor. The current application does not require
+Qt.
 
 ## Quick tour
 
 ```sh
-# honest path: 100k random digits -> 42 KB, close to the 40.5 KB entropy floor
-./build/dxtool pack rand.txt rand.dx
+# Pack a digit text file
+dxtool pack input.txt output.dx
 
-# generative path: 100k digits of pi -> 33 bytes total
-./build/dxtool gen pi 100000 pi.dx
+# Reconstruct a DX file as text
+dxtool unpack output.dx restored.txt
 
-# repeating pattern -> ~37 bytes
-./build/dxtool gen pattern 100000 rep.dx 314159
+# Store 100,000 digits of pi as a generator description
+dxtool gen pi 100000 pi.dx
 
-# open either in the editor
-./build/dxedit pi.dx
+# Inspect a DX file
+dxtool info pi.dx
 ```
 
-## Codecs
+## Storage methods
 
-| codec    | representation                    | 100k random | 100k of π |
-|----------|-----------------------------------|-------------|-----------|
-| packed   | 19 digits per uint64              | 42.1 KB     | 42.1 KB   |
-| rle      | (digit, run) pairs                | varies      | small     |
-| pattern  | one period + repeat count         | no gain     | 2 B       |
-| lz       | packed literals + backward refs   | varies      | varies    |
-| constant | 1-byte id, digits recomputed      | n/a         | **33 B**  |
-| lcg      | 8-byte seed                       | 40 B        | n/a       |
+| Method | Representation | Best suited for |
+|---|---|---|
+| Packed | Groups decimal cells into compact integer words | General digit streams |
+| RLE | Repeated digit plus run length | Long repeated runs |
+| Pattern | One repeating period | Repeating sequences |
+| LZ | Packed literals and backward references | Repeated substrings |
+| Constant | Generator identifier and requested digit count | Supported mathematical constants |
+| LCG | Seed and sequence length | Reproducible pseudo-random streams |
+| Blocked (DXF2) | Indexed independently decodable blocks | Large files and range-based reading |
 
-The `lz` codec stores repeated numeric sequences as backward distance/length references. `auto` compares it with the existing codecs and selects the smallest payload. Use `--mode lz` to force it.\n\nSee `src/format.cpp` for the details.
+The `auto` mode compares the applicable ordinary codecs. Generator storage is
+used when the input is explicitly represented as a supported constant
+generator. LZ can also be selected explicitly with `--mode lz`.
 
-# File tree recap
-```
-dxfs/
-├── CMakeLists.txt
-├── README.md                       (optional)
-├── .gitignore                      (optional)
-├── cmake/
-│   ├── roundtrip.cmake
-│   └── pi_test.cmake
-├── include/
-│   └── dx/
-│       ├── bigint.hpp
-│       └── format.hpp
-└── src/
-├── format.cpp                  → libdxfmt.a
-├── dxtool.cpp                  → dxtool  (CLI, has its own main)
-└── dxedit.cpp                  → dxedit  (editor, has its own main)
+## DX Studio
+
+DX Studio is the Windows desktop editor. It retains the native Win32 UI and
+does not depend on the experimental Qt interface.
+
+Current performance work includes:
+
+- Background file reading and decoding so the window remains responsive.
+- Progressive display of decoded content after the background load completes.
+- Constant-generator files reopening through the streaming generator.
+- Batched digit rendering to reduce repeated full-buffer redraw work.
+- Prefix-only decimal conversion for live previews of supported generators.
+- Lazy DXF2 block access for large files, avoiding full materialization at open.
+- Decimal-point preservation in ordinary packed DX files.
+
+The editor enforces its configured digit-buffer limit. DXF2 files that declare
+more digits than the editor can safely handle are rejected before being shown.
+
+## DXF2 block format
+
+DXF2 stores a digit count, block size, block count, and an offset index followed
+by independently packed blocks. The reader validates the index before accepting
+the file, including block-count consistency, payload bounds, and strictly
+increasing offsets. Empty blocked files are valid.
+
+## Tests
+
+CTest includes:
+
+- Packed round-trip
+- π generator output
+- LZ round-trip
+- Decimal-point round-trip
+- DXF2 block index and empty-file validation
+
+Run all configured tests with:
+
+```sh
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Project policies
