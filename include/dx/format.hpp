@@ -27,6 +27,8 @@ namespace dx {
     const char* constantName(uint8_t id);
     uint64_t    constantMaxDigits(uint8_t id);  // 0 = unlimited
 
+    // For Constant files, payload[0] is the generator id. Optional payload[1]
+    // stores the decimal-point character index (one byte); count includes the dot.
     struct File {
         Kind                 kind  = Kind::Packed;
         uint64_t             count = 0;
