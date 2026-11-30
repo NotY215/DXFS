@@ -476,7 +476,7 @@ public:
         if (!lazyReader_) return digits_;
         return QString::fromStdString(lazyReader_->readRange(0, lazyCount_));
     }
-    void appendDigits(const QString& chunk) { digits_ += chunk; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); viewport()->update(); }
+    void appendDigits(const QString& chunk) { digits_ += chunk; cursor_ = digits_.size(); anchor_ = cursor_; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); if (onStateChange_) onStateChange_(); viewport()->update(); }
     void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
 
     void selectAll() { if (lazyReader_) return; anchor_ = 0; cursor_ = digits_.size(); if (onStateChange_) onStateChange_(); viewport()->update(); }
