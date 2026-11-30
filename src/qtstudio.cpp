@@ -517,15 +517,40 @@ public:
     }
 
     void findNext(const QString& query) {
-        if (query.isEmpty() || digits_.isEmpty() || lazyReader_) return;
-        qsizetype from = matchStart_ >= 0 ? matchStart_ + matchLength_ : 0;
-        qsizetype found = digits_.indexOf(query, from);
-        if (found < 0) found = digits_.indexOf(query, 0);
+        if (query.isEmpty() || totalCount() == 0 || uint64_t(query.size()) > totalCount()) return;
+        qsizetype found = -1;
+        if (!lazyReader_) {
+            qsizetype from = matchStart_ >= 0 ? matchStart_ + matchLength_ : qsizetype(cursor_);
+            found = digits_.indexOf(query, from);
+            if (found < 0) found = digits_.indexOf(query, 0);
+        } else {
+            const uint64_t total = totalCount();
+            const uint64_t startAt = matchStart_ >= 0 ? uint64_t(matchStart_ + matchLength_) : uint64_t(cursor_);
+            auto searchRange = [&](uint64_t begin, uint64_t end) -> int64_t {
+                constexpr uint64_t ChunkSize = 65536;
+                const uint64_t overlap = query.size() > 1 ? uint64_t(query.size() - 1) : 0;
+                for (uint64_t pos = begin; pos < end;) {
+                    const uint64_t length = std::min<uint64_t>(end - pos, ChunkSize + overlap);
+                    const QString chunk = QString::fromStdString(lazyReader_->readRange(pos, length));
+                    const qsizetype at = chunk.indexOf(query);
+                    if (at >= 0 && pos + uint64_t(at) < end) return int64_t(pos + uint64_t(at));
+                    const uint64_t advance = length > overlap ? length - overlap : length;
+                    if (advance == 0) break;
+                    pos += advance;
+                }
+                return -1;
+            };
+            int64_t position = searchRange(startAt, total);
+            if (position < 0 && startAt > 0) position = searchRange(0, startAt);
+            if (position >= 0) found = qsizetype(position);
+        }
         matchStart_ = found;
         matchLength_ = found >= 0 ? query.size() : 0;
         if (found >= 0) {
-            const int row = int(found / DigitsPerRow);
-            verticalScrollBar()->setValue(row);
+            cursor_ = found + query.size();
+            anchor_ = found;
+            ensureCursorVisible();
+            if (onStateChange_) onStateChange_();
         }
         viewport()->update();
     }
