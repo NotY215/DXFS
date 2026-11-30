@@ -121,3 +121,9 @@ add_test(NAME decimal_roundtrip
 add_executable(dxblockstore_test tests/blockstore_test.cpp)
 target_link_libraries(dxblockstore_test PRIVATE dxfmt)
 add_test(NAME blockstore_validation COMMAND $<TARGET_FILE:dxblockstore_test>)
+
+add_test(NAME ascii_text_roundtrip
+        COMMAND ${CMAKE_COMMAND}
+        -DDXTOOL=$<TARGET_FILE:dxtool>
+        -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/text_roundtrip.cmake)
