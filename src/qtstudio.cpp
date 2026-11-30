@@ -255,6 +255,7 @@ private:
     qsizetype revealPosition_ = 0;
     bool dirty_ = false;
     bool generationActive_ = false;
+    bool discardGenerationResult_ = false;
     QLineEdit* search_ = nullptr;
     QString currentPath_;
     QFutureWatcher<QString> openWatcher_;
@@ -357,7 +358,12 @@ private:
         connect(&openWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             try {
                 const QString result = openWatcher_.result();
-                if (generationActive_) {
+                if (discardGenerationResult_) {
+                    discardGenerationResult_ = false;
+                    generationActive_ = false;
+                    stopButton_->setEnabled(false);
+                    progressText_->setText("Generation cancelled");
+                } else if (generationActive_) {
                     revealBuffer_ = result;
                     revealPosition_ = 0;
                     view_->setDigits(QString());
@@ -495,6 +501,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         view_->setDigits(QString());
         currentPath_.clear();
         generationActive_ = true;
+        discardGenerationResult_ = false;
         stopButton_->setEnabled(true);
         progressBar_->setRange(0, count);
         progressBar_->setValue(0);
@@ -535,6 +542,7 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
     void stopGeneration() {
         if (!generationActive_) return;
         revealTimer_.stop();
+        if (openWatcher_.isRunning()) discardGenerationResult_ = true;
         generationActive_ = false;
         stopButton_->setEnabled(false);
         dirty_ = true;
