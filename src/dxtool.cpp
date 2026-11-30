@@ -75,10 +75,6 @@ int main(int argc, char** argv) {
     try {
         if (cmd == "pack") {
             if (argc < 4) { usage(); return 1; }
-            std::string mode = "auto";
-            for (int i = 4; i < argc; ++i)
-                if (!std::strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
-
             std::string raw = readText(argv[2]);
             // Preserve the complete input text. Packed handles ASCII text and digit streams.
             dx::File f = dx::encode(raw, "packed");
