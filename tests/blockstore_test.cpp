@@ -1,4 +1,5 @@
 #include "dx/blockstore.hpp"
+#include "dx/bigint.hpp"
 
 #include <cstdint>
 #include <iostream>
@@ -14,6 +15,13 @@ static bool expect(bool value, const char* message) {
 int main() {
     bool ok = true;
     std::string error;
+
+    // Prefix conversion must match the established fixed-width conversion.
+    const dx::Big sample{ uint64_t(1234567890123456789ULL) };
+    ok &= expect(sample.toDecimalPrefix(5) == "12345",
+                  "decimal prefix should return only the requested leading digits");
+    ok &= expect(sample.toDecimalPrefix(25) == sample.toDecimal(25),
+                  "wide decimal prefix should preserve fixed-width zero padding");
 
     // Empty blocked streams are valid and should round-trip as empty.
     dx::BlockWriter emptyWriter;
