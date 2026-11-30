@@ -1,0 +1,469 @@
+#include "dx/format.hpp"
+#include "dx/blockstore.hpp"
+
+#include <QAbstractScrollArea>
+#include <QAction>
+#include <QApplication>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QKeySequence>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QMenu>
+#include <QResizeEvent>
+#include <QScrollBar>
+#include <QTimer>
+#include <QToolBar>
+#include <QFutureWatcher>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPainter>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QSaveFile>
+#include <QStatusBar>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include <QWidget>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include <algorithm>
+#include <functional>
+#include <stdexcept>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr int DigitsPerRow = 80;
+
+QString readDxFile(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        throw std::runtime_error(file.errorString().toStdString());
+
+    const QByteArray raw = file.readAll();
+    if (raw.size() < 4)
+        throw std::runtime_error("File is too small to be a DXFS container.");
+
+    std::vector<uint8_t> bytes(raw.begin(), raw.end());
+    std::string digits;
+    if (raw.startsWith("DXF2")) {
+        dx::BlockReader reader;
+        std::string error;
+        if (!reader.open(bytes, &error))
+            throw std::runtime_error(error);
+        if (reader.count() > uint64_t((std::numeric_limits<int>::max)()))
+            throw std::runtime_error("This file exceeds the current Qt viewer's addressable text size.");
+        digits = reader.readRange(0, reader.count());
+    } else if (raw.startsWith("DXF1")) {
+        std::string error;
+        auto decoded = dx::deserialize(bytes, &error);
+        if (!decoded) throw std::runtime_error(error);
+        if (decoded->count > uint64_t((std::numeric_limits<int>::max)()))
+            throw std::runtime_error("This file exceeds the current Qt viewer's addressable text size.");
+        digits = dx::materialize(*decoded);
+    } else {
+        digits = dx::normalizeDigitStream(std::string(raw.constData(), size_t(raw.size())));
+        if (digits.empty() && !raw.isEmpty())
+            throw std::runtime_error("The selected file is neither a DXFS container nor a valid digit stream.");
+    }
+    return QString::fromStdString(digits);
+}
+
+class DigitView final : public QAbstractScrollArea {
+public:
+    explicit DigitView(QWidget* parent = nullptr) : QAbstractScrollArea(parent) {
+        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        setFrameShape(QFrame::NoFrame);
+        setFocusPolicy(Qt::StrongFocus);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    }
+
+    void setDigits(QString digits) {
+        digits_ = std::move(digits);
+        cursor_ = 0;
+        matchStart_ = -1;
+        matchLength_ = 0;
+        updateScrollbars();
+        viewport()->update();
+    }
+
+    const QString& digits() const { return digits_; }
+    void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
+
+    void findNext(const QString& query) {
+        if (query.isEmpty() || digits_.isEmpty()) return;
+        qsizetype from = matchStart_ >= 0 ? matchStart_ + matchLength_ : 0;
+        qsizetype found = digits_.indexOf(query, from);
+        if (found < 0) found = digits_.indexOf(query, 0);
+        matchStart_ = found;
+        matchLength_ = found >= 0 ? query.size() : 0;
+        if (found >= 0) {
+            const int row = int(found / DigitsPerRow);
+            verticalScrollBar()->setValue(row);
+        }
+        viewport()->update();
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        const QString typed = event->text();
+        bool changed = false;
+        if (typed.size() == 1 && ((typed[0] >= QLatin1Char('0') && typed[0] <= QLatin1Char('9')) || typed[0] == QLatin1Char('.'))) {
+            digits_.insert(cursor_, typed);
+            ++cursor_;
+            changed = true;
+        } else {
+            switch (event->key()) {
+                case Qt::Key_Left: if (cursor_ > 0) --cursor_; break;
+                case Qt::Key_Right: if (cursor_ < digits_.size()) ++cursor_; break;
+                case Qt::Key_Home: cursor_ = (cursor_ / DigitsPerRow) * DigitsPerRow; break;
+                case Qt::Key_End: cursor_ = std::min<qsizetype>(digits_.size(), (cursor_ / DigitsPerRow + 1) * DigitsPerRow); break;
+                case Qt::Key_Backspace:
+                    if (cursor_ > 0) { digits_.remove(cursor_ - 1, 1); --cursor_; changed = true; }
+                    break;
+                case Qt::Key_Delete:
+                    if (cursor_ < digits_.size()) { digits_.remove(cursor_, 1); changed = true; }
+                    break;
+                default: QAbstractScrollArea::keyPressEvent(event); return;
+            }
+        }
+        if (changed) {
+            matchStart_ = -1;
+            updateScrollbars();
+            if (onChange_) onChange_();
+        }
+        const int row = int(cursor_ / DigitsPerRow);
+        if (row < verticalScrollBar()->value()) verticalScrollBar()->setValue(row);
+        else if (row >= verticalScrollBar()->value() + verticalScrollBar()->pageStep())
+            verticalScrollBar()->setValue(row - verticalScrollBar()->pageStep() + 1);
+        viewport()->update();
+        event->accept();
+    }
+
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton) {
+            const QFontMetrics fm(font());
+            const int lineHeight = fm.height() + 7;
+            const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
+            const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
+            cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
+            viewport()->update();
+            setFocus();
+        }
+        QAbstractScrollArea::mousePressEvent(event);
+    }
+
+    void resizeEvent(QResizeEvent* event) override {
+        QAbstractScrollArea::resizeEvent(event);
+        updateScrollbars();
+    }
+
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(viewport());
+        painter.fillRect(viewport()->rect(), QColor("#0b1020"));
+
+        const QFontMetrics fm(font());
+        const int lineHeight = fm.height() + 7;
+        const int firstRow = verticalScrollBar()->value();
+        const int visibleRows = viewport()->height() / lineHeight + 2;
+        const int left = 22;
+        const int top = 16;
+        painter.setFont(font());
+
+        for (int r = 0; r < visibleRows; ++r) {
+            const qsizetype start = qsizetype(firstRow + r) * DigitsPerRow;
+            if (start >= digits_.size()) break;
+            const int y = top + r * lineHeight;
+            painter.setPen(QColor("#596780"));
+            painter.drawText(4, y + fm.ascent(), QString("%1").arg(firstRow + r + 1, 6, 10, QLatin1Char('0')));
+            const qsizetype count = std::min<qsizetype>(DigitsPerRow, digits_.size() - start);
+
+            if (matchStart_ >= start && matchStart_ < start + count) {
+                const qsizetype a = matchStart_ - start;
+                const qsizetype b = std::min<qsizetype>(count, a + matchLength_);
+                const int x1 = left + fm.horizontalAdvance(digits_.left(int(a)));
+                const int x2 = x1 + fm.horizontalAdvance(digits_.mid(int(a), int(b - a)));
+                painter.fillRect(QRect(x1, y, x2, lineHeight), QColor("#254a73"));
+            }
+            painter.setPen(QColor("#dbe7ff"));
+            painter.drawText(left, y + fm.ascent(), digits_.mid(int(start), int(count)));
+            if (cursor_ >= start && cursor_ < start + count) {
+                const int col = int(cursor_ - start);
+                const int caretX = left + fm.horizontalAdvance(digits_.mid(int(start), col));
+                painter.setPen(QPen(QColor("#78b4ff"), 2));
+                painter.drawLine(caretX, y + 2, caretX, y + lineHeight - 2);
+            }
+        }
+    }
+
+private:
+    QString digits_;
+    qsizetype cursor_ = 0;
+    std::function<void()> onChange_;
+    qsizetype matchStart_ = -1;
+    qsizetype matchLength_ = 0;
+
+    void updateScrollbars() {
+        const int rows = int((digits_.size() + DigitsPerRow - 1) / DigitsPerRow);
+        const int visible = std::max(1, viewport()->height() / (fontMetrics().height() + 7));
+        verticalScrollBar()->setPageStep(visible);
+        verticalScrollBar()->setRange(0, std::max(0, rows - visible));
+    }
+};
+
+class DxStudio final : public QMainWindow {
+public:
+    DxStudio() {
+        setWindowTitle("DX Studio");
+        resize(1280, 820);
+        setMinimumSize(850, 560);
+        buildUi();
+        applyTheme();
+        statusBar()->showMessage("Ready");
+    }
+
+    void openInitialFile(const QString& path) { openPath(path); }
+
+private:
+    DigitView* view_ = nullptr;
+    QLabel* fileLabel_ = nullptr;
+    QLabel* countLabel_ = nullptr;
+    QLabel* codecLabel_ = nullptr;
+    QLabel* busyLabel_ = nullptr;
+    QLineEdit* search_ = nullptr;
+    QString currentPath_;
+    QFutureWatcher<QString> openWatcher_;
+    QFutureWatcher<QString> actionWatcher_;
+
+    void buildUi() {
+        auto* central = new QWidget(this);
+        auto* root = new QVBoxLayout(central);
+        root->setContentsMargins(18, 14, 18, 12);
+        root->setSpacing(12);
+
+        auto* header = new QWidget(central);
+        auto* headerLayout = new QHBoxLayout(header);
+        headerLayout->setContentsMargins(0, 0, 0, 0);
+        auto* brand = new QLabel("<span style='color:#72a7ff;font-weight:800'>DX</span> <b>STUDIO</b><br><span style='color:#8291ad;font-size:11px'>DIGIT CONTAINER WORKSPACE</span>");
+        headerLayout->addWidget(brand);
+        headerLayout->addStretch();
+        search_ = new QLineEdit;
+        search_->setPlaceholderText("Find digits...");
+        search_->setMaximumWidth(260);
+        auto* findButton = new QPushButton("Find next");
+        headerLayout->addWidget(search_);
+        headerLayout->addWidget(findButton);
+        root->addWidget(header);
+
+        auto* cards = new QWidget;
+        auto* cardLayout = new QHBoxLayout(cards);
+        cardLayout->setContentsMargins(0, 0, 0, 0);
+        cardLayout->setSpacing(10);
+        fileLabel_ = makeCard("ACTIVE FILE", "No file opened");
+        countLabel_ = makeCard("DIGIT COUNT", "0");
+        codecLabel_ = makeCard("WORKSPACE", "Ready");
+        cardLayout->addWidget(fileLabel_->parentWidget());
+        cardLayout->addWidget(countLabel_->parentWidget());
+        cardLayout->addWidget(codecLabel_->parentWidget());
+        root->addWidget(cards);
+
+        view_ = new DigitView;
+        view_->setOnChange([this] {
+            countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
+            codecLabel_->setText("Modified");
+        });
+        root->addWidget(view_, 1);
+
+        busyLabel_ = new QLabel("Processing in background...");
+        busyLabel_->setVisible(false);
+        root->addWidget(busyLabel_);
+        setCentralWidget(central);
+
+        auto* fileMenu = menuBar()->addMenu("&File");
+        addAction(fileMenu, "Open...", QKeySequence::Open, [this] { openFile(); });
+        addAction(fileMenu, "Save compressed .dx...", QKeySequence::Save, [this] { saveDx(); });
+        addAction(fileMenu, "Export digits...", QKeySequence("Ctrl+Shift+S"), [this] { exportDigits(); });
+        fileMenu->addSeparator();
+        addAction(fileMenu, "Exit", QKeySequence::Quit, [this] { close(); });
+
+        auto* generateMenu = menuBar()->addMenu("&Generate");
+        const std::pair<QString, uint8_t> constants[] = {
+            {"Pi (π)", 0}, {"Euler's number (e)", 1}, {"Tau (τ)", 2},
+            {"Golden ratio (φ)", 3}, {"Square root of 2", 4}, {"Euler-Mascheroni constant (γ)", 5}, {"Feigenbaum delta (δ)", 6}, {"Feigenbaum alpha (α)", 7}, {"Apéry's constant ζ(3)", 8}
+        };
+        for (const auto& item : constants)
+            addAction(generateMenu, item.first, QKeySequence(), [this, id = item.second] { generate(id); });
+
+        auto* viewMenu = menuBar()->addMenu("&View");
+        addAction(viewMenu, "Find next", QKeySequence("F3"), [this] { view_->findNext(search_->text()); });
+
+        auto* toolbar = addToolBar("Main");
+        toolbar->setMovable(false);
+        addTool(toolbar, "Open", [this] { openFile(); });
+        addTool(toolbar, "Save DX", [this] { saveDx(); });
+        addTool(toolbar, "Export", [this] { exportDigits(); });
+        addTool(toolbar, "Generate π", [this] { generate(0); });
+
+        statusBar()->addPermanentWidget(new QLabel("DXFS • Qt 6"));
+        connect(findButton, &QPushButton::clicked, this, [this] { view_->findNext(search_->text()); });
+        connect(search_, &QLineEdit::returnPressed, this, [this] { view_->findNext(search_->text()); });
+
+        connect(&openWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
+            try {
+                view_->setDigits(openWatcher_.result());
+                countLabel_->setText(QString::number(view_->digits().size()));
+                fileLabel_->setText(currentPath_.isEmpty() ? "Generated data" : QFileInfo(currentPath_).fileName());
+                codecLabel_->setText("Decoded / ready");
+                statusBar()->showMessage("Loaded and rendered", 5000);
+            } catch (const std::exception& e) {
+                QMessageBox::critical(this, "Open failed", e.what());
+            }
+            busyLabel_->setVisible(false);
+        });
+
+        connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
+            try { statusBar()->showMessage(actionWatcher_.result(), 6000); }
+            catch (const std::exception& e) { QMessageBox::critical(this, "Operation failed", e.what()); }
+            busyLabel_->setVisible(false);
+        });
+    }
+
+    QLabel* makeCard(const QString& title, const QString& value) {
+        auto* panel = new QFrame;
+        panel->setObjectName("infoCard");
+        auto* layout = new QVBoxLayout(panel);
+        layout->setContentsMargins(14, 10, 14, 10);
+        auto* heading = new QLabel(title);
+        heading->setObjectName("cardHeading");
+        auto* label = new QLabel(value);
+        label->setObjectName("cardValue");
+        layout->addWidget(heading);
+        layout->addWidget(label);
+        label->setProperty("cardValue", true);
+        return label;
+    }
+
+    void addAction(QMenu* menu, const QString& title, const QKeySequence& shortcut, std::function<void()> fn) {
+        auto* action = menu->addAction(title);
+        if (!shortcut.isEmpty()) action->setShortcut(shortcut);
+        connect(action, &QAction::triggered, this, [fn] { fn(); });
+    }
+
+    void addTool(QToolBar* bar, const QString& title, std::function<void()> fn) {
+        auto* action = bar->addAction(title);
+        connect(action, &QAction::triggered, this, [fn] { fn(); });
+    }
+
+    void applyTheme() {
+        setStyleSheet(R"(
+            QMainWindow, QWidget { background:#0b1020; color:#e5edff; }
+            QMenuBar { background:#10182b; padding:7px; border-bottom:1px solid #24324d; }
+            QMenuBar::item { padding:7px 12px; border-radius:6px; }
+            QMenuBar::item:selected, QMenu::item:selected { background:#243c61; }
+            QMenu { background:#111b30; border:1px solid #2b3c5b; padding:6px; }
+            QMenu::item { padding:7px 24px; }
+            QToolBar { background:#10182b; border:0; border-bottom:1px solid #24324d; spacing:8px; padding:8px 14px; }
+            QToolButton, QPushButton { background:#182640; border:1px solid #304565; border-radius:8px; padding:8px 13px; color:#e8f0ff; }
+            QToolButton:hover, QPushButton:hover { background:#25436b; border-color:#5c8bc9; }
+            QLineEdit { background:#111b30; border:1px solid #304565; border-radius:8px; padding:9px 12px; selection-background-color:#3979c8; }
+            QFrame#infoCard { background:#111b30; border:1px solid #263956; border-radius:12px; }
+            QLabel#cardHeading { color:#8194b4; font-size:10px; font-weight:700; letter-spacing:1px; }
+            QLabel#cardValue { color:#e7efff; font-size:16px; font-weight:600; }
+            QStatusBar { background:#10182b; color:#9eacc5; border-top:1px solid #24324d; }
+            QScrollBar:vertical { background:#0e1728; width:12px; margin:2px; }
+            QScrollBar::handle:vertical { background:#344b6d; border-radius:5px; min-height:30px; }
+            QScrollBar::handle:vertical:hover { background:#5279aa; }
+        )");
+    }
+
+    void setBusy(const QString& text) {
+        busyLabel_->setText(text);
+        busyLabel_->setVisible(true);
+        statusBar()->showMessage(text);
+    }
+
+    void openPath(const QString& path) {
+        if (path.isEmpty()) return;
+        currentPath_ = path;
+        setBusy("Opening and decoding in background...");
+        openWatcher_.setFuture(QtConcurrent::run([path] { return readDxFile(path); }));
+    }
+
+    void openFile() {
+        const QString path = QFileDialog::getOpenFileName(this, "Open DXFS file", {}, "DXFS and digit files (*.dx *.txt);;All files (*)");
+        if (!path.isEmpty()) openPath(path);
+    }
+
+    void generate(uint8_t id) {
+        bool ok = false;
+        const int count = QInputDialog::getInt(this, "Generate digits", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
+        if (!ok) return;
+        currentPath_.clear();
+        setBusy("Calculating digits in background...");
+        openWatcher_.setFuture(QtConcurrent::run([id, count] {
+            return QString::fromStdString(dx::constantDigits(id, uint64_t(count)));
+        }));
+    }
+
+    void saveDx() {
+        if (view_->digits().isEmpty()) return;
+        const QString path = QFileDialog::getSaveFileName(this, "Save compressed DXFS file", "output.dx", "DXFS files (*.dx)");
+        if (path.isEmpty()) return;
+        const std::string digits = view_->digits().toStdString();
+        setBusy("Encoding and saving in background...");
+        actionWatcher_.setFuture(QtConcurrent::run([path, digits] {
+            dx::File encoded = dx::encode(digits, "auto");
+            const auto bytes = dx::serialize(encoded);
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) throw std::runtime_error(file.errorString().toStdString());
+            if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) != qint64(bytes.size()))
+                throw std::runtime_error(file.errorString().toStdString());
+            if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
+            return QString("Saved %1 bytes using %2").arg(qulonglong(bytes.size())).arg(dx::kindName(encoded.kind));
+        }));
+    }
+
+    void exportDigits() {
+        if (view_->digits().isEmpty()) return;
+        const QString path = QFileDialog::getSaveFileName(this, "Export digit stream", "digits.txt", "Text files (*.txt);;All files (*)");
+        if (path.isEmpty()) return;
+        const QString digits = view_->digits();
+        setBusy("Exporting digits...");
+        actionWatcher_.setFuture(QtConcurrent::run([path, digits] {
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) throw std::runtime_error(file.errorString().toStdString());
+            const QByteArray bytes = digits.toUtf8();
+            if (file.write(bytes) != bytes.size()) throw std::runtime_error(file.errorString().toStdString());
+            if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
+            return QString("Exported %1 digits").arg(qlonglong(digits.size()));
+        }));
+    }
+};
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    QApplication app(argc, argv);
+    QApplication::setApplicationName("DX Studio");
+    QApplication::setOrganizationName("NotY215");
+    DxStudio window;
+    window.show();
+    if (argc > 1) {
+        const QString path = QString::fromLocal8Bit(argv[1]);
+        QTimer::singleShot(0, &window, [&window, path] { window.openInitialFile(path); });
+    }
+    return app.exec();
+}

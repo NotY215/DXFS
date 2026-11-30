@@ -1,71 +1,66 @@
 # DXFS
 
-A digit-container file format and terminal editor, in C++17.
+DXFS is a digit-container format, command-line utility, and desktop digit workspace written in C++20.
 
-**Honest math first:** 100,000 arbitrary decimal digits = 40.5 KiB of entropy,
-so they cannot fit in 1 KiB. DXFS instead stores *generators* — the smallest
-recipe that reproduces the digits — so 100k digits of π really do take 33 bytes.
+**Generator-first compression:** when a digit stream is verified as a supported mathematical constant, DXFS can store a compact generator description rather than storing every digit. For example, the current 100,000-digit π generator representation is approximately 33 bytes. This is a reproducible generator recipe, not ordinary compression of arbitrary digits.
+
+## Applications
+
+- **DX Studio** — Qt 6 desktop workspace for opening DXFS files, editing and viewing digit streams, searching, generating supported constants, saving compressed files, and exporting digits.
+- **dxtool** — command-line pack, unpack, info, check, and generator utility.
+- **dxedit** — POSIX terminal editor retained for terminal workflows.
 
 ## Build
 
+See [docs/BUILDING.md](docs/BUILDING.md) for installing Qt 6 with aqt into `C:/Qt` and building DX Studio on Windows.
+
+CLI-only build:
+
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Binaries:
+Qt 6 desktop build (Windows/MSVC example):
 
-* `build/dxtool` — pack / unpack / info / gen / check
-* `build/dxedit` — full-screen digit editor (POSIX)
+```powershell
+cmake -S . -B build -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64" -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
 
 ## Quick tour
 
-```sh
-# honest path: 100k random digits -> 42 KB, close to the 40.5 KB entropy floor
-./build/dxtool pack rand.txt rand.dx
+```powershell
+# Generate a compact 100,000-digit pi container
+dxtool gen pi 100000 pi.dx
 
-# generative path: 100k digits of pi -> 33 bytes total
-./build/dxtool gen pi 100000 pi.dx
+# Inspect and validate the container
+dxtool info pi.dx
+dxtool check pi.dx
 
-# repeating pattern -> ~37 bytes
-./build/dxtool gen pattern 100000 rep.dx 314159
-
-# open either in the editor
-./build/dxedit pi.dx
+# Restore the digits
+dxtool unpack pi.dx pi.txt
 ```
 
-## Codecs
+## Existing representations
 
-| codec    | representation                    | 100k random | 100k of π |
-|----------|-----------------------------------|-------------|-----------|
-| packed   | 19 digits per uint64              | 42.1 KB     | 42.1 KB   |
-| rle      | (digit, run) pairs                | varies      | small     |
-| pattern  | one period + repeat count         | no gain     | 2 B       |
-| lz       | packed literals + backward refs   | varies      | varies    |
-| constant | 1-byte id, digits recomputed      | n/a         | **33 B**  |
-| lcg      | 8-byte seed                       | 40 B        | n/a       |
+| Kind | Representation |
+|---|---|
+| Packed | Base-10 / base-11 packed digit cells |
+| RLE | Consecutive repeated digit runs |
+| Pattern | Repeating-period representation |
+| DX-LZ | Packed literal runs and backward references |
+| Constant | Supported mathematical constant generator |
+| LCG | Deterministic pseudo-random digit generator |
+| Blocked | Indexed packed blocks for range access |
 
-The `lz` codec stores repeated numeric sequences as backward distance/length references. `auto` compares it with the existing codecs and selects the smallest payload. Use `--mode lz` to force it.\n\nSee `src/format.cpp` for the details.
+No additional compression codec is being introduced in this performance-focused stage. The existing generator representation remains the preferred compact representation for supported constants when the input matches exactly. Arbitrary input continues to use the existing lossless codecs.
 
-# File tree recap
-```
-dxfs/
-├── CMakeLists.txt
-├── README.md                       (optional)
-├── .gitignore                      (optional)
-├── cmake/
-│   ├── roundtrip.cmake
-│   └── pi_test.cmake
-├── include/
-│   └── dx/
-│       ├── bigint.hpp
-│       └── format.hpp
-└── src/
-├── format.cpp                  → libdxfmt.a
-├── dxtool.cpp                  → dxtool  (CLI, has its own main)
-└── dxedit.cpp                  → dxedit  (editor, has its own main)
-```
+## Performance direction
+
+Current work focuses on faster .dx opening, background decoding and generation, responsive digit rendering, efficient scrolling and searching, and profiling arbitrary-precision calculations. DX Studio paints only visible digit rows rather than creating an individual UI element for every digit. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Project policies
 
@@ -75,4 +70,4 @@ dxfs/
 - [Support](SUPPORT.md)
 - [Citation](CITATION.cff)
 - [Governance](GOVERNANCE.md)
-- [License](LICENSE)
+- [License](LICENSE.txt)
