@@ -201,6 +201,13 @@ struct App {
 
 static App g;
 
+static void updateDecimalMenu() {
+    if (!g.hwnd) return;
+    HMENU menu = GetMenu(g.hwnd);
+    if (menu) CheckMenuItem(menu, IDM_DECIMAL, MF_BYCOMMAND |
+        (g.showDecimalPoint ? MF_CHECKED : MF_UNCHECKED));
+}
+
 // --------------------------------- helpers --------------------------------
 static std::wstring toW(const std::string& s) {
     if (s.empty()) return L"";
@@ -218,7 +225,7 @@ static std::string toU8(const std::wstring& w) {
                         s.data(), n, nullptr, nullptr);
     return s;
 }
-static int digitX(int c) { return c + c / 5 + ((g.showDecimalPoint && c >= 1) ? 1 : 0); }
+static int digitX(int c, bool decimalRow) { return c + c / 5 + ((g.showDecimalPoint && decimalRow && c >= 1) ? 1 : 0); }
 
 // ==== LAZY ====
 static uint64_t totalDigits() {
@@ -423,7 +430,7 @@ static void paint(HDC hdc, int w, int h) {
             if (idx >= total) break;
             if (buf == nullptr || idx < visStart || idx >= visStart + visLen) continue;
             size_t local = (size_t)(idx - visStart);
-            int x = digitsPx + digitX(c) * g.charW;
+            int x = digitsPx + digitX(c, start == 0) * g.charW;
             wchar_t ch[2] = { (wchar_t)(unsigned char)buf[local], 0 };
             TextOutW(hdc, x, y, ch, 1);
             if (g.showDecimalPoint && idx == 0) {
@@ -438,7 +445,7 @@ static void paint(HDC hdc, int w, int h) {
         if (curLine >= g.topLine && curLine < g.topLine + (size_t)rows) {
             int r = (int)(curLine - g.topLine);
             int c = (int)(g.cursor % DPR);
-            int x = digitsPx + digitX(c) * g.charW;
+            int x = digitsPx + digitX(c, curLine == 0) * g.charW;
             int y = gridTop + r * g.lineH;
 
             if (g.insert || (uint64_t)g.cursor >= total) {
@@ -572,6 +579,7 @@ static void doNew() {
     g.cursor = 0; g.topLine = 0; g.dirty = false;
     g.lastConstantId = -1;
     g.showDecimalPoint = false;
+    updateDecimalMenu();
     g.opening = false; g.openingConstant = false; g.openBuffer.clear(); g.openPosition = 0;
     KillTimer(g.hwnd, TIMER_OPEN);
     resetEditHistory();
@@ -671,6 +679,7 @@ static void startOpenReveal(std::string decoded, const dx::File& file, const std
     g.dirty = false;
     g.lastConstantId = -1;
     g.showDecimalPoint = false;
+    updateDecimalMenu();
     resetEditHistory();
     refreshTitle();
     updateScrollbar();
@@ -763,6 +772,7 @@ static void doOpen() {
         g.path = p;
         g.dirty = false;
         g.showDecimalPoint = true;
+        updateDecimalMenu();
         g.message = "Opening constant file: calculating and rendering digits...";
         refreshTitle();
         InvalidateRect(g.hwnd, nullptr, FALSE);
@@ -789,6 +799,7 @@ static void startStreamingGen(int genId, size_t n) {
     g.cursor = 0; g.topLine = 0; g.dirty = true;
     g.lastConstantId = -1;
     g.showDecimalPoint = true;
+    updateDecimalMenu();
     resetEditHistory();
 
     g.gen       = std::move(gen);
@@ -1316,7 +1327,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             int c = 0;
-            while (c < DPR - 1 && digitX(c + 1) * g.charW <= x) c++;
+            while (c < DPR - 1 && digitX(c + 1, line == 0) * g.charW <= x) c++;
             uint64_t idx = (uint64_t)start + (uint64_t)c;
             if (idx > total) idx = total;
             g.cursor = (size_t)idx;
@@ -1543,8 +1554,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case IDM_MODE_BLOCKED:  g.mode = "blocked";  g.message = "mode=blocked";  break;
                 case IDM_DECIMAL:
                     g.showDecimalPoint = !g.showDecimalPoint;
-                    CheckMenuItem(GetMenu(hwnd), IDM_DECIMAL, MF_BYCOMMAND |
-                        (g.showDecimalPoint ? MF_CHECKED : MF_UNCHECKED));
+                    updateDecimalMenu();
                     g.message = g.showDecimalPoint ? "Decimal point shown after first digit" : "Decimal point hidden";
                     break;
             }
