@@ -141,7 +141,7 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
     uint64_t rem = count;
 
     if (flag == 2) {
-        if (count > (std::numeric_limits<uint64_t>::max)() / 7)
+        if (count > ((std::numeric_limits<uint64_t>::max)() - 7) / 7)
             throw std::runtime_error("7-bit packed character count overflow");
         const uint64_t expected = 1 + (count * 7 + 7) / 8;
         if (expected != p.size())
