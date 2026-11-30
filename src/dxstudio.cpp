@@ -436,6 +436,7 @@ struct App {
     size_t genRendered = 0;
     bool opening = false;
     bool openingConstant = false;
+    int openingConstantDot = -1;
     std::string openBuffer;
     size_t openPosition = 0;
     std::shared_ptr<std::atomic_bool> openAlive;
@@ -487,7 +488,7 @@ static void loadFileWorker(HWND hwnd, std::string path,
             if (parsed) {
                 if (parsed->count > MAX_BUFFER) throw std::runtime_error("Decoded file exceeds the editor buffer limit");
                 result->file = *parsed;
-                if (result->file.kind == dx::Kind::Constant && !result->file.payload.empty() && result->file.payload[0] < 9) {
+                if (result->file.kind == dx::Kind::Constant && !result->file.payload.empty() && result->file.payload[0] < 9 && result->file.payload.size() <= 2) {
                     result->constant = true;
                 } else {
                     result->digits = dx::materialize(result->file);
@@ -714,6 +715,7 @@ static void paint(HDC hdc, int w, int h) {
     bool sel = hasSelection();
     if (sel) selRange(selLo, selHi);
 
+    SetTextColor(hdc, RGB(255, 255, 255));
     HRGN clip = CreateRectRgn(0, 0, w, gridBottom);
     SelectClipRgn(hdc, clip);
     HBRUSH selBrush = CreateSolidBrush(RGB(0, 90, 170));
@@ -916,11 +918,13 @@ static void doNew() {
 static bool doSaveTo(const std::string& p) {
     try {
         std::vector<uint8_t> bytes;
-        if (g.mode == "auto" && g.lastConstantId >= 0 && g.digits.find('.') == std::string::npos) {
+        if (g.mode == "auto" && g.lastConstantId >= 0) {
             dx::File f;
             f.kind = dx::Kind::Constant;
             f.count = g.digits.size();
             f.payload.push_back((uint8_t)g.lastConstantId);
+            const size_t decimalAt = g.digits.find('.');
+            if (decimalAt != std::string::npos) f.payload.push_back((uint8_t)decimalAt);
             g.file = f;
             bytes = dx::serialize(f);
         }
@@ -1426,7 +1430,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (result->constant) {
             const dx::File savedFile = result->file;
             const int constantId = (int)savedFile.payload[0];
-            if (savedFile.count == 0 || savedFile.count > MAX_BUFFER) {
+            const bool hasDecimal = savedFile.payload.size() >= 2;
+            const size_t generatedCount = (size_t)savedFile.count - (hasDecimal ? 1u : 0u);
+            if (savedFile.count == 0 || savedFile.count > MAX_BUFFER || generatedCount == 0 ||
+                (hasDecimal && (savedFile.payload[1] == 0 || savedFile.payload[1] >= savedFile.count))) {
                 g.opening = false;
                 g.message = "Constant file digit count is outside the supported range";
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -1436,7 +1443,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g.file = savedFile;
             g.opening = false;
             g.openingConstant = true;
-            startStreamingGen(constantId, (size_t)savedFile.count);
+            g.openingConstantDot = hasDecimal ? (int)savedFile.payload[1] : -1;
+            startStreamingGen(constantId, generatedCount);
             g.file = savedFile;
             g.path = result->path;
             g.dirty = false;
@@ -1519,6 +1527,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const bool finished = g.gen->done();
             if (stable > 0 && (finished || stable >= g.genRendered + GEN_RENDER_STEP)) {
                 std::string snapshot = g.gen->digits(stable);
+                if (g.openingConstant && g.openingConstantDot > 0 &&
+                    (size_t)g.openingConstantDot <= snapshot.size())
+                    snapshot.insert((size_t)g.openingConstantDot, 1, '.');
                 g.digits.swap(snapshot);
                 g.genRendered = stable;
                 g.cursor = g.digits.size();
@@ -1537,6 +1548,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g.dirty = !g.openingConstant;
                 g.lastConstantId = (int)g.gen->constantId();
                 g.openingConstant = false;
+                g.openingConstantDot = -1;
                 g.genState = App::GenState::Idle;
                 g.gen.reset();
                 ensureCursorVisible();
