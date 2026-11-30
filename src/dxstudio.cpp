@@ -451,6 +451,58 @@ struct App {
 };
 static App g;
 
+struct OpenResult {
+    std::string path, error, digits;
+    dx::File file;
+    dx::BlockReader blockReader;
+    bool lazy = false;
+};
+
+static void loadFileWorker(HWND hwnd, std::string path,
+    const std::shared_ptr<std::atomic_bool>& alive) {
+    auto* result = new OpenResult();
+    result->path = std::move(path);
+    try {
+        std::ifstream in(result->path, std::ios::binary | std::ios::ate);
+        if (!in) throw std::runtime_error("Cannot open file");
+        const std::streamoff end = in.tellg();
+        if (end < 0 || uint64_t(end) > uint64_t(MAX_BUFFER) * 8ULL)
+            throw std::runtime_error("File is too large to open");
+        std::vector<uint8_t> bytes((size_t)end);
+        in.seekg(0, std::ios::beg);
+        if (!bytes.empty() && !in.read(reinterpret_cast<char*>(bytes.data()), end))
+            throw std::runtime_error("Could not read the complete file");
+        if (bytes.size() >= 4 && std::memcmp(bytes.data(), "DXF2", 4) == 0) {
+            std::string err;
+            if (!result->blockReader.open(std::move(bytes), &err))
+                throw std::runtime_error(err.empty() ? "Invalid DXF2 file" : err);
+            result->lazy = true;
+            result->file.kind = dx::Kind::Blocked;
+            result->file.count = result->blockReader.count();
+        } else {
+            std::string err;
+            auto parsed = dx::deserialize(bytes, &err);
+            if (parsed) {
+                result->file = *parsed;
+                result->digits = dx::materialize(result->file);
+            } else {
+                std::string raw(bytes.begin(), bytes.end());
+                result->digits = dx::normalizeDigitStream(raw);
+                if (result->digits.empty() && !raw.empty())
+                    throw std::runtime_error(err.empty() ? "Not a DX file or digit text" : err);
+                result->file.kind = dx::Kind::Packed;
+                result->file.count = result->digits.size();
+            }
+        }
+    } catch (const std::exception& e) {
+        result->error = e.what();
+    } catch (...) {
+        result->error = "Unknown file loading error";
+    }
+    if (!alive->load() || !PostMessageW(hwnd, WM_OPEN_READY, 0, reinterpret_cast<LPARAM>(result)))
+        delete result;
+}
+
 // ====================================================================
 //  Helpers
 // ====================================================================
