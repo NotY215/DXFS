@@ -841,65 +841,122 @@ connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
         progressBar_->setValue(0);
     }
 
+    std::unique_ptr<SeriesGen> makeGenerator(uint8_t id, size_t count) {
+        switch (id) {
+            case 0: return std::make_unique<PiGen>(count);
+            case 1: return std::make_unique<EGen>(count);
+            case 2: return std::make_unique<TauGen>(count);
+            case 3: return std::make_unique<PhiGen>(count);
+            case 4: return std::make_unique<SqrtGen>(count, 2, "sqrt2", 4);
+            case 5: return std::make_unique<PrefixGen>(count, 5, "gamma");
+            case 6: return std::make_unique<PrefixGen>(count, 6, "delta_feig");
+            case 7: return std::make_unique<PrefixGen>(count, 7, "alpha_feig");
+            case 8: return std::make_unique<Zeta3Gen>(count);
+            default: return nullptr;
+        }
+    }
+
     void generate(uint8_t id) {
         if (!confirmUnsaved()) return;
         bool ok = false;
         const int count = QInputDialog::getInt(this, "Generate digits", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
         if (!ok) return;
-        revealTimer_.stop();
-        revealBuffer_.clear();
-        revealPosition_ = 0;
-        view_->setDigits(QString());
-        currentPath_.clear();
-        generationActive_ = true;
-        discardGenerationResult_ = false;
-        stopButton_->setEnabled(true);
-        progressBar_->setRange(0, count);
-        progressBar_->setValue(0);
-        progressText_->setText(QString("Calculating %1 digits...").arg(count));
-        codecLabel_->setText(QString("Generator • %1").arg(dx::constantName(id)));
-        fileLabel_->setText("Generated data");
-        countLabel_->setText("0");
-        setBusy("Calculating in background...");
-        openWatcher_.setFuture(QtConcurrent::run([id, count, decimal = decimalCheck_->isChecked()] {
-            std::string result = dx::constantDigits(id, uint64_t(count));
-            if (decimal && result.size() > 1) result.insert(1, ".");
-            return QString::fromStdString(result);
-        }));
+        try {
+            generator_ = makeGenerator(id, size_t(count));
+            if (!generator_) throw std::runtime_error("Unknown generator.");
+            revealTimer_.stop();
+            view_->setDigits(QString());
+            currentPath_.clear();
+            generationTarget_ = size_t(count);
+            generationStable_ = 0;
+            generationActive_ = true;
+            dirty_ = true;
+            stopButton_->setEnabled(true);
+            progressBar_->setRange(0, count);
+            progressBar_->setValue(0);
+            progressText_->setText(QString("Generating 0 / %1 digits").arg(count));
+            codecLabel_->setText(QString("Generator • %1").arg(generator_->name()));
+            fileLabel_->setText("Generated data");
+            countLabel_->setText("0");
+            setWindowTitle("DX Studio *");
+            statusBar()->showMessage(QString("Live calculation: %1").arg(generator_->name()));
+            revealTimer_.start(1);
+        } catch (const std::exception& e) {
+            generator_.reset();
+            generationActive_ = false;
+            stopButton_->setEnabled(false);
+            QMessageBox::critical(this, "Generation failed", e.what());
+        }
     }
 
     void revealNextChunk() {
-        if (!generationActive_) { revealTimer_.stop(); return; }
-        const qsizetype chunk = 320;
-        const qsizetype end = std::min<qsizetype>(revealBuffer_.size(), revealPosition_ + chunk);
-        view_->appendDigits(revealBuffer_.mid(int(revealPosition_), int(end - revealPosition_)));
-        revealPosition_ = end;
-        const qsizetype totalDigits = revealBuffer_.size() - (revealBuffer_.contains('.') ? 1 : 0);
-        const qsizetype shownDigits = revealPosition_ - (revealBuffer_.left(int(revealPosition_)).contains('.') ? 1 : 0);
-        progressBar_->setValue(int(revealPosition_));
-        progressText_->setText(QString("Generated %1 / %2 digits").arg(qlonglong(shownDigits)).arg(qlonglong(totalDigits)));
-        countLabel_->setText(QString::number(qlonglong(shownDigits)));
-        if (revealPosition_ >= revealBuffer_.size()) {
+        if (!generationActive_ || !generator_) {
+            revealTimer_.stop();
+            return;
+        }
+        try {
+            const size_t stable = generator_->step(64);
+            const size_t available = std::min(generationTarget_, std::max(generationStable_, stable));
+            if (available > generationStable_) {
+                std::string fresh = generator_->digits(available);
+                if (fresh.size() > generationStable_) {
+                    fresh.erase(0, generationStable_);
+                    QString chunk = QString::fromStdString(fresh);
+                    if (decimalCheck_->isChecked() && generationStable_ == 0 && !chunk.isEmpty()) {
+                        if (view_->digits().isEmpty() && generationTarget_ > 1)
+                            chunk.insert(1, QLatin1Char('.'));
+                    }
+                    view_->appendDigits(chunk);
+                    generationStable_ = available;
+                }
+            }
+            progressBar_->setValue(int(generationStable_));
+            progressText_->setText(QString("Generated %1 / %2 digits")
+                .arg(qlonglong(generationStable_)).arg(qlonglong(generationTarget_)));
+            countLabel_->setText(QString::number(qlonglong(generationStable_)));
+            if (generator_->done() || generationStable_ >= generationTarget_) {
+                if (generationStable_ < generationTarget_) {
+                    const size_t finalCount = generationTarget_;
+                    std::string finalDigits = generator_->digits(finalCount);
+                    if (finalDigits.size() > generationStable_) {
+                        finalDigits.erase(0, generationStable_);
+                        QString chunk = QString::fromStdString(finalDigits);
+                        if (decimalCheck_->isChecked() && generationStable_ == 0 && !chunk.isEmpty() && generationTarget_ > 1)
+                            chunk.insert(1, QLatin1Char('.'));
+                        view_->appendDigits(chunk);
+                    }
+                    generationStable_ = finalCount;
+                }
+                revealTimer_.stop();
+                generationActive_ = false;
+                stopButton_->setEnabled(false);
+                generator_.reset();
+                progressBar_->setValue(progressBar_->maximum());
+                progressText_->setText(QString("Generation complete • %1 digits").arg(qlonglong(generationStable_)));
+                codecLabel_->setText("Generator • complete");
+                statusBar()->showMessage("Live digit generation completed", 5000);
+            }
+        } catch (const std::exception& e) {
             revealTimer_.stop();
             generationActive_ = false;
+            generator_.reset();
             stopButton_->setEnabled(false);
-            dirty_ = true;
-            setWindowTitle("DX Studio *");
-            codecLabel_->setText("Generator • ready to save");
-            statusBar()->showMessage("Generation display complete", 5000);
+            QMessageBox::critical(this, "Generation failed", e.what());
         }
     }
 
     void stopGeneration() {
         if (!generationActive_) return;
         revealTimer_.stop();
-        if (openWatcher_.isRunning()) discardGenerationResult_ = true;
         generationActive_ = false;
+        generator_.reset();
         stopButton_->setEnabled(false);
         dirty_ = !view_->digits().isEmpty();
         setWindowTitle(dirty_ ? "DX Studio *" : "DX Studio");
         codecLabel_->setText(view_->digits().isEmpty() ? "Generation stopped" : "Partial generation");
-        statusBar()->showMessage("Stopped displaying generated digits. Visible digits remain in the document.", 6000);
+        progressText_->setText(QString("Stopped at %1 / %2 digits")
+            .arg(qlonglong(generationStable_)).arg(qlonglong(generationTarget_)));
+        statusBar()->showMessage("Generation stopped. Already generated digits remain editable.", 6000);
     }
 
     bool saveDx() {
