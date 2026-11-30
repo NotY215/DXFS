@@ -718,6 +718,17 @@ static void paint(HDC hdc, int w, int h) {
         bool hasData = (start < total) || (total == 0 && line == 0);
         if (!hasData && r > 0) break;
 
+        if (!sel && buf && start >= visStart && start < visStart + visLen) {
+            const size_t rowOffset = start - visStart;
+            const size_t rowCount = (size_t)(std::min<uint64_t>(DPR, total - start));
+            for (size_t c = 0; c < rowCount; c += 5) {
+                const int count = (int)(std::min)(size_t(5), rowCount - c);
+                const int x = digitsPx + digitX((int)c) * g.charW;
+                TextOutA(hdc, x, y, buf + rowOffset + c, count);
+            }
+            continue;
+        }
+
         for (int c = 0; c < DPR; ++c) {
             uint64_t idx = (uint64_t)start + (uint64_t)c;
             if (idx >= total) break;
@@ -832,7 +843,17 @@ static void paint(HDC hdc, int w, int h) {
             }
         }
         s += L"   |   ";
-        if (g.genState == App::GenState::Running) {
+        if (g.opening) {
+            s += L"[open] ";
+            if (g.openBuffer.empty()) s += L"decoding file in background...";
+            else {
+                s += std::to_wstring(g.openPosition);
+                s += L" / ";
+                s += std::to_wstring(g.openBuffer.size());
+                s += L" chars";
+            }
+        }
+        else if (g.genState == App::GenState::Running) {
             s += L"[";
             s += toW(g.gen ? g.gen->name() : "gen");
             s += L"] computing ";
@@ -1631,7 +1652,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_LBUTTONDOWN: {
-        if (g.genState == App::GenState::Running) return 0;
+        if (g.opening || g.genState == App::GenState::Running) return 0;
         int mx = GET_X_LPARAM(lp);
         int my = GET_Y_LPARAM(lp);
         int statusH = g.lineH + 4;
@@ -1671,6 +1692,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_KEYDOWN: {
+        if (g.opening) return 0;
         if (g.bar != App::Bar::None) {
             if (wp == VK_ESCAPE) { hideBar(); return 0; }
             if (wp == VK_RETURN) { commitBar(); return 0; }
@@ -1914,8 +1936,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_DESTROY:
+        if (g.openAlive) g.openAlive->store(false);
         KillTimer(hwnd, TIMER_CARET);
         KillTimer(hwnd, TIMER_GEN);
+        KillTimer(hwnd, TIMER_OPEN);
         if (g.hFont) DeleteObject(g.hFont);
         PostQuitMessage(0);
         return 0;
