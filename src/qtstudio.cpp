@@ -1221,7 +1221,16 @@ private:
             } else {
                 encoded = dx::encode(digits, compressionMode_.toStdString());
             }
-            const auto bytes = dx::serialize(encoded);
+            std::vector<uint8_t> bytes;
+            if (compressionMode_ == "blocked" && !(encoded.kind == dx::Kind::Constant && lastGeneratorId_ >= 0)) {
+                dx::BlockWriter writer;
+                writer.append(digits);
+                bytes = writer.finish();
+                encoded.kind = dx::Kind::Blocked;
+                encoded.count = uint64_t(digits.size());
+            } else {
+                bytes = dx::serialize(encoded);
+            }
             QSaveFile file(path);
             if (!file.open(QIODevice::WriteOnly)) throw std::runtime_error(file.errorString().toStdString());
             if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) != qint64(bytes.size()))
