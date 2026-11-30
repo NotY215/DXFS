@@ -118,9 +118,7 @@ struct PiGen : SeriesGen {
         a.sub(b);
         dx::Big r = a;
         for (size_t i = 0; i < guard_; ++i) r.divSmall(10);
-        std::string s = r.toDecimal(target_);
-        if (s.size() > n) s.resize(n);
-        return s;
+        return r.toDecimalPrefix(n);
     }
     size_t target() const override { return target_; }
     bool done() const override { return doneA_ && doneB_; }
