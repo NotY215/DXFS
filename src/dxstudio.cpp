@@ -26,6 +26,8 @@
 #include <atomic>
 #include <fstream>
 #include <thread>
+#include <stdexcept>
+#include <utility>
 
 #include "dx/format.hpp"
 #include "dx/bigint.hpp"
