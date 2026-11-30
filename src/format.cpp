@@ -486,7 +486,8 @@ std::string materialize(const File& f) {
         case Kind::Lz:      return decLz(f.payload, f.count);
         case Kind::Constant: {
             if (f.payload.empty()) throw std::runtime_error("constant file has no generator id");
-            const bool decimal = f.payload.size() >= 2;
+            if (f.payload.size() > 2) throw std::runtime_error("constant file has unsupported metadata");
+            const bool decimal = f.payload.size() == 2;
             if (!decimal) return constantDigits(f.payload[0], f.count);
             const size_t dotAt = f.payload[1];
             if (f.count == 0 || dotAt == 0 || dotAt >= f.count)
