@@ -49,7 +49,7 @@ static void usage() {
         "  gen arg:    lcg      -> seed (uint64, default 42)\n"
         "              pattern  -> digit string (default 3141592653)\n"
         "\n"
-        "  LZ mode stores repeated sequences as backward position references.\n"
+        "  Existing legacy DX codec files remain readable.\n"
         "  ASCII text and digit streams are stored losslessly using native Packed storage.\n"
         "  ASCII input bytes are preserved exactly.\n");
 }
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
             std::printf("file size : %zu bytes\n", bytes.size());
             std::printf("density   : %.4f bits/digit\n",
                         bytes.size() * 8.0 / (eff > 0 ? eff : 1.0));
-            std::printf("vs ASCII  : %.1fx smaller\n",
+            std::printf("vs ASCII  : %.1fx size ratio\n",
                         eff / double(bytes.size() ? bytes.size() : 1));
             if (cmd == "check") std::puts("checksum  : OK");
         }
@@ -118,9 +118,7 @@ int main(int argc, char** argv) {
             uint64_t n = std::strtoull(argv[3], nullptr, 10);
             if (n == 0) throw std::runtime_error("count must be > 0");
 
-            dx::File f;
-            f.count = n;
-
+            std::string generated;
             int cid = constantIdFromName(what);
             if (cid >= 0) {
                 uint64_t cap = dx::constantMaxDigits((uint8_t)cid);
@@ -129,35 +127,32 @@ int main(int argc, char** argv) {
                         "note: %s is only available up to %llu digits; clamping\n",
                         dx::constantName((uint8_t)cid), (unsigned long long)cap);
                     n = cap;
-                    f.count = n;
                 }
-                f.kind = dx::Kind::Constant;
-                f.payload.push_back((uint8_t)cid);
+                generated = dx::constantDigits((uint8_t)cid, n);
             } else if (what == "lcg") {
                 uint64_t seed = (argc > 5)
                     ? std::strtoull(argv[5], nullptr, 10)
                     : 88172645463325252ULL;
-                f.kind = dx::Kind::Lcg;
-                for (int i = 0; i < 8; ++i)
-                    f.payload.push_back(uint8_t(seed >> (8 * i)));
+                generated = dx::lcgDigits(seed, n);
             } else if (what == "pattern") {
                 std::string pat = (argc > 5) ? argv[5] : "3141592653";
                 pat = dx::normalizeDigitStream(pat);
                 if (pat.empty())
                     throw std::runtime_error("pattern must contain digits");
-                std::string sample;
-                sample.reserve((size_t)n);
-                for (uint64_t i = 0; i < n; ++i) sample.push_back(pat[i % pat.size()]);
-                f = dx::encode(sample, "pattern");
+                generated.reserve((size_t)n);
+                for (uint64_t i = 0; i < n; ++i)
+                    generated.push_back(pat[(size_t)(i % pat.size())]);
             } else {
                 throw std::runtime_error("unknown generator: " + what);
             }
 
+            // Generation remains available, but generated output is stored as
+            // actual Packed digit data, never as a generator descriptor.
+            dx::File f = dx::encode(generated, "packed");
             auto bytes = dx::serialize(f);
             writeBin(argv[4], bytes);
-            std::printf("generated %llu chars -> %zu bytes (%s)\n",
-                        (unsigned long long)f.count, bytes.size(),
-                        dx::kindName(f.kind));
+            std::printf("generated %llu characters -> %zu bytes (native Packed)\n",
+                        (unsigned long long)f.count, bytes.size());
         }
         else { usage(); return 1; }
     }
