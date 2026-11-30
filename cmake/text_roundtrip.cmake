@@ -1,0 +1,26 @@
+if(NOT DEFINED DXTOOL)
+    message(FATAL_ERROR "DXTOOL not set")
+endif()
+if(NOT DEFINED WORKDIR)
+    set(WORKDIR "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+file(MAKE_DIRECTORY "${WORKDIR}")
+set(input [=[DXFS: A-Z a-z 0-9 !@#$%^&*()_+-=[]{};:',.<>/?~ and spaces.]=])
+file(WRITE "${WORKDIR}/ascii_in.txt" "${input}")
+execute_process(COMMAND "${DXTOOL}" pack "${WORKDIR}/ascii_in.txt" "${WORKDIR}/ascii.dx"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ASCII pack failed: ${out}")
+endif()
+execute_process(COMMAND "${DXTOOL}" unpack "${WORKDIR}/ascii.dx" "${WORKDIR}/ascii_out.txt"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ASCII unpack failed: ${out}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files
+    "${WORKDIR}/ascii_in.txt" "${WORKDIR}/ascii_out.txt"
+    RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ASCII byte-for-byte roundtrip mismatch")
+endif()
+message(STATUS "ascii_text_roundtrip OK")
