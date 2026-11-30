@@ -363,30 +363,32 @@ private:
                     view_->setDigits(QString());
                     progressBar_->setRange(0, int(result.size()));
                     progressBar_->setValue(0);
-                    progressText_->setText(QString("Generated 0 / %1 digits").arg(qlonglong(result.size() - (result.contains(QString(".")) ? 1 : 0))));
+                    const qsizetype total = result.size() - (result.contains(QString(".")) ? 1 : 0);
+                    progressText_->setText(QString("Generated 0 / %1 digits").arg(qlonglong(total)));
                     revealTimer_.start(12);
+                    fileLabel_->setText("Generated data");
+                    statusBar()->showMessage("Calculation complete. Streaming digits to the viewer...", 5000);
                 } else {
                     view_->setDigits(result);
                     dirty_ = false;
                     setWindowTitle("DX Studio");
+                    countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
+                    fileLabel_->setText(QFileInfo(currentPath_).fileName());
+                    codecLabel_->setText("Decoded / ready");
+                    progressText_->setText(QString("Loaded %1 digits").arg(qlonglong(view_->digits().size())));
+                    progressBar_->setRange(0, 1000);
+                    progressBar_->setValue(1000);
+                    statusBar()->showMessage("Loaded and rendered", 5000);
                 }
-                countLabel_->setText(QString::number(qlonglong(view_->digits().size())));
-                fileLabel_->setText(currentPath_.isEmpty() ? "Generated data" : QFileInfo(currentPath_).fileName());
-                codecLabel_->setText("Decoded / ready");
-                progressText_->setText(QString("Loaded %1 digits").arg(qlonglong(view_->digits().size())));
-                progressBar_->setValue(1000);
-                statusBar()->showMessage("Loaded and rendered", 5000);
             } catch (const std::exception& e) {
-                QMessageBox::critical(this, "Open failed", e.what());
+                generationActive_ = false;
+                stopButton_->setEnabled(false);
+                QMessageBox::critical(this, "Operation failed", e.what());
             }
             busyLabel_->setVisible(false);
-            if (generationActive_) {
-                revealBuffer_ = view_->digits();
-                // The worker result is retrieved below by the generator completion path.
-            }
         });
 
-        connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
+connect(&actionWatcher_, &QFutureWatcher<QString>::finished, this, [this] {
             try { statusBar()->showMessage(actionWatcher_.result(), 6000); }
             catch (const std::exception& e) { QMessageBox::critical(this, "Operation failed", e.what()); }
             busyLabel_->setVisible(false);
@@ -448,7 +450,7 @@ private:
     }
 
     void openPath(const QString& path) {
-        if (path.isEmpty()) return;
+        if (path.isEmpty() || !confirmUnsaved()) return;
         currentPath_ = path;
         setBusy("Opening and decoding in background...");
         openWatcher_.setFuture(QtConcurrent::run([path] { return readDxFile(path); }));
