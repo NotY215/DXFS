@@ -830,6 +830,7 @@ private:
         for (const auto& mode : modes)
             addAction(codecMenu, mode.first, QKeySequence(), [this, value = mode.second] {
                 compressionMode_ = value;
+                codecLabel_->setText("mode=" + value);
                 statusBar()->showMessage("Compression mode: " + value, 4000);
             });
 
@@ -1000,8 +1001,13 @@ private:
     void generate(uint8_t id) {
         if (!confirmUnsaved()) return;
         bool ok = false;
-        const int count = QInputDialog::getInt(this, "Generate digits", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
+        int count = QInputDialog::getInt(this, "Generate digits", "Number of digits:", 100000, 1, 10000000, 1000, &ok);
         if (!ok) return;
+        const uint64_t cap = dx::constantMaxDigits(id);
+        if (cap && uint64_t(count) > cap) {
+            QMessageBox::information(this, "Generator limit", QString("%1 is available up to %2 digits in this build. The request will be limited.").arg(dx::constantName(id)).arg(qulonglong(cap)));
+            count = int(cap);
+        }
         try {
             generator_ = makeGenerator(id, size_t(count));
             if (!generator_) throw std::runtime_error("Unknown generator.");
