@@ -5,6 +5,8 @@
 #include <QAbstractScrollArea>
 #include <QAction>
 #include <QCheckBox>
+#include <QClipboard>
+#include <QRegularExpression>
 #include <QCloseEvent>
 #include <QApplication>
 #include <QFile>
@@ -435,6 +437,9 @@ public:
     void setDigits(QString digits) {
         digits_ = std::move(digits);
         cursor_ = 0;
+        anchor_ = 0;
+        undoStack_.clear();
+        redoStack_.clear();
         matchStart_ = -1;
         matchLength_ = 0;
         updateScrollbars();
@@ -444,6 +449,27 @@ public:
     const QString& digits() const { return digits_; }
     void appendDigits(const QString& chunk) { digits_ += chunk; updateScrollbars(); verticalScrollBar()->setValue(verticalScrollBar()->maximum()); viewport()->update(); }
     void setOnChange(std::function<void()> callback) { onChange_ = std::move(callback); }
+
+    void selectAll() { anchor_ = 0; cursor_ = digits_.size(); viewport()->update(); }
+    void copySelection() const {
+        if (anchor_ != cursor_) QApplication::clipboard()->setText(digits_.mid(int(std::min(anchor_, cursor_)), int(std::abs(cursor_ - anchor_))));
+    }
+    void cutSelection() { if (anchor_ != cursor_) { copySelection(); replaceSelection(QString()); } }
+    void pasteClipboard() {
+        QString text = QApplication::clipboard()->text();
+        text.remove(QRegularExpression("[^0-9.]"));
+        if (!text.isEmpty()) replaceSelection(text);
+    }
+    void undo() {
+        if (undoStack_.isEmpty()) return;
+        redoStack_.push_back(digits_); digits_ = undoStack_.takeLast();
+        cursor_ = std::min(cursor_, digits_.size()); anchor_ = cursor_; changed();
+    }
+    void redo() {
+        if (redoStack_.isEmpty()) return;
+        undoStack_.push_back(digits_); digits_ = redoStack_.takeLast();
+        cursor_ = std::min(cursor_, digits_.size()); anchor_ = cursor_; changed();
+    }
 
     void findNext(const QString& query) {
         if (query.isEmpty() || digits_.isEmpty()) return;
@@ -461,40 +487,80 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override {
+        const auto mods = event->modifiers();
+        if (mods.testFlag(Qt::ControlModifier)) {
+            switch (event->key()) {
+                case Qt::Key_A: selectAll(); return;
+                case Qt::Key_C: copySelection(); return;
+                case Qt::Key_X: cutSelection(); return;
+                case Qt::Key_V: pasteClipboard(); return;
+                case Qt::Key_Z: undo(); return;
+                case Qt::Key_Y: redo(); return;
+                default: break;
+            }
+        }
+        const bool shift = mods.testFlag(Qt::ShiftModifier);
+        const qsizetype oldCursor = cursor_;
+        bool changedText = false;
         const QString typed = event->text();
-        bool changed = false;
         if (typed.size() == 1 && ((typed[0] >= QLatin1Char('0') && typed[0] <= QLatin1Char('9')) || typed[0] == QLatin1Char('.'))) {
-            digits_.insert(cursor_, typed);
-            ++cursor_;
-            changed = true;
+            if (typed[0] == QLatin1Char('.') && digits_.contains('.')) { event->accept(); return; }
+            replaceSelection(typed);
+            changedText = true;
         } else {
             switch (event->key()) {
-                case Qt::Key_Left: if (cursor_ > 0) --cursor_; break;
-                case Qt::Key_Right: if (cursor_ < digits_.size()) ++cursor_; break;
+                case Qt::Key_Left: cursor_ = std::max<qsizetype>(0, cursor_ - 1); break;
+                case Qt::Key_Right: cursor_ = std::min<qsizetype>(digits_.size(), cursor_ + 1); break;
                 case Qt::Key_Home: cursor_ = (cursor_ / DigitsPerRow) * DigitsPerRow; break;
                 case Qt::Key_End: cursor_ = std::min<qsizetype>(digits_.size(), (cursor_ / DigitsPerRow + 1) * DigitsPerRow); break;
                 case Qt::Key_Backspace:
-                    if (cursor_ > 0) { digits_.remove(cursor_ - 1, 1); --cursor_; changed = true; }
+                    if (anchor_ != cursor_) { replaceSelection(QString()); changedText = true; }
+                    else if (cursor_ > 0) { anchor_ = cursor_ - 1; replaceSelection(QString()); changedText = true; }
                     break;
                 case Qt::Key_Delete:
-                    if (cursor_ < digits_.size()) { digits_.remove(cursor_, 1); changed = true; }
+                    if (anchor_ != cursor_) { replaceSelection(QString()); changedText = true; }
+                    else if (cursor_ < digits_.size()) { anchor_ = cursor_ + 1; replaceSelection(QString()); changedText = true; }
                     break;
                 default: QAbstractScrollArea::keyPressEvent(event); return;
             }
         }
-        if (changed) {
-            matchStart_ = -1;
-            updateScrollbars();
-            if (onChange_) onChange_();
-        }
-        const int row = int(cursor_ / DigitsPerRow);
-        if (row < verticalScrollBar()->value()) verticalScrollBar()->setValue(row);
-        else if (row >= verticalScrollBar()->value() + verticalScrollBar()->pageStep())
-            verticalScrollBar()->setValue(row - verticalScrollBar()->pageStep() + 1);
+        if (!changedText && !shift) anchor_ = cursor_;
+        else if (!changedText && shift && oldCursor == anchor_) anchor_ = oldCursor;
+        ensureCursorVisible();
         viewport()->update();
         event->accept();
     }
 
+    void ensureCursorVisible() {
+        const int row = int(cursor_ / DigitsPerRow);
+        if (row < verticalScrollBar()->value()) verticalScrollBar()->setValue(row);
+        else if (row >= verticalScrollBar()->value() + verticalScrollBar()->pageStep())
+            verticalScrollBar()->setValue(row - verticalScrollBar()->pageStep() + 1);
+    }
+
+    void pushUndo() {
+        undoStack_.push_back(digits_);
+        if (undoStack_.size() > 200) undoStack_.removeFirst();
+        redoStack_.clear();
+    }
+
+    void replaceSelection(const QString& insertion) {
+        pushUndo();
+        const qsizetype lo = std::min(cursor_, anchor_);
+        const qsizetype hi = std::max(cursor_, anchor_);
+        digits_.replace(int(lo), int(hi - lo), insertion);
+        cursor_ = lo + insertion.size();
+        anchor_ = cursor_;
+        changed();
+    }
+
+    void changed() {
+        matchStart_ = -1;
+        updateScrollbars();
+        ensureCursorVisible();
+        if (onChange_) onChange_();
+        viewport()->update();
+    }
     void mousePressEvent(QMouseEvent* event) override {
         if (event->button() == Qt::LeftButton) {
             const QFontMetrics fm(font());
@@ -502,10 +568,23 @@ protected:
             const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
             const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
             cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
+            anchor_ = cursor_;
             viewport()->update();
             setFocus();
         }
         QAbstractScrollArea::mousePressEvent(event);
+    }
+
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (event->buttons() & Qt::LeftButton) {
+            const QFontMetrics fm(font());
+            const int lineHeight = fm.height() + 7;
+            const int row = verticalScrollBar()->value() + std::max(0, int((event->position().y() - 16) / lineHeight));
+            const int col = std::max(0, int((event->position().x() - 22) / std::max(1, fm.horizontalAdvance(QLatin1Char('0')))));
+            cursor_ = std::min<qsizetype>(digits_.size(), qsizetype(row) * DigitsPerRow + std::min(col, DigitsPerRow));
+            viewport()->update();
+        }
+        QAbstractScrollArea::mouseMoveEvent(event);
     }
 
     void resizeEvent(QResizeEvent* event) override {
@@ -540,6 +619,15 @@ protected:
                 const int x2 = x1 + fm.horizontalAdvance(digits_.mid(int(a), int(b - a)));
                 painter.fillRect(QRect(x1, y, x2, lineHeight), QColor("#254a73"));
             }
+            const qsizetype selLo = std::min(cursor_, anchor_);
+            const qsizetype selHi = std::max(cursor_, anchor_);
+            if (selLo < start + count && selHi > start) {
+                const qsizetype sa = std::max(selLo, start) - start;
+                const qsizetype sb = std::min(selHi, start + count) - start;
+                const int sx = left + fm.horizontalAdvance(digits_.mid(int(start), int(sa)));
+                const int sw = fm.horizontalAdvance(digits_.mid(int(start + sa), int(sb - sa)));
+                painter.fillRect(QRect(sx, y, sw, lineHeight), QColor("#315b88"));
+            }
             painter.setPen(QColor("#dbe7ff"));
             painter.drawText(left, y + fm.ascent(), digits_.mid(int(start), int(count)));
             if (cursor_ >= start && cursor_ < start + count) {
@@ -554,6 +642,9 @@ protected:
 private:
     QString digits_;
     qsizetype cursor_ = 0;
+    qsizetype anchor_ = 0;
+    QStringList undoStack_;
+    QStringList redoStack_;
     std::function<void()> onChange_;
     qsizetype matchStart_ = -1;
     qsizetype matchLength_ = 0;
