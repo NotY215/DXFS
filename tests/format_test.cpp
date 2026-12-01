@@ -67,6 +67,10 @@ int main() {
         damaged.back() ^= 0x40;
         std::string error;
         require(!dx::deserialize(damaged, &error), "corrupted DX file passed CRC validation");
+        auto damagedMetadata = dx::serialize(dx::encode("metadata validation", "packed"));
+        damagedMetadata[6] ^= 0x01;
+        require(!dx::deserialize(damagedMetadata, &error),
+                "corrupted DX character-count metadata passed CRC validation");
 
         const std::string oldText = "DXF1 compatibility remains exact";
         dx::File oldFile;
