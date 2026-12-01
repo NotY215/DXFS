@@ -16,6 +16,16 @@ static uint64_t fnv1a(const uint8_t* p, size_t n) {
     for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ULL; }
     return h;
 }
+
+static uint32_t crc32(const uint8_t* data, size_t size) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
 static void putVarint(std::vector<uint8_t>& out, uint64_t v) {
     while (v >= 0x80) { out.push_back(uint8_t(v) | 0x80); v >>= 7; }
     out.push_back(uint8_t(v));
@@ -576,43 +586,60 @@ std::string constantDigits(uint8_t id, uint64_t count) {
 
 // ------------------------------------------------------------- container I/O
 std::vector<uint8_t> serialize(const File& f) {
+    if (uint8_t(f.kind) > uint8_t(Kind::Lz)) throw std::runtime_error("unknown DX codec kind");
     std::vector<uint8_t> out;
-    out.reserve(HDR_SIZE + f.payload.size());
-    out.push_back('D'); out.push_back('X'); out.push_back('F'); out.push_back('1');
-    out.push_back(VERSION);
+    out.reserve(11 + 10 + f.payload.size());
+    out.insert(out.end(), {'D','X','F','3'});
+    out.push_back(3);
     out.push_back(uint8_t(f.kind));
-    out.push_back(0); out.push_back(0);
-    auto put64 = [&](uint64_t v) { for (int i = 0; i < 8; ++i) out.push_back(uint8_t(v >> (8 * i))); };
-    put64(f.count);
-    put64(f.payload.size());
-    put64(fnv1a(f.payload.data(), f.payload.size()));
+    putVarint(out, f.count);
+    const uint32_t checksum = crc32(f.payload.data(), f.payload.size());
+    for (unsigned i = 0; i < 4; ++i) out.push_back(uint8_t(checksum >> (8 * i)));
     out.insert(out.end(), f.payload.begin(), f.payload.end());
     return out;
 }
 
 std::optional<File> deserialize(const std::vector<uint8_t>& b, std::string* err) {
     auto fail = [&](const char* m) -> std::optional<File> { if (err) *err = m; return std::nullopt; };
-    if (b.size() < HDR_SIZE)                 return fail("file too short");
-    if (std::memcmp(b.data(), "DXF1", 4))    return fail("bad magic");
-    if (b[4] != VERSION)                     return fail("unsupported version");
-    auto get64 = [&](size_t off) {
-        uint64_t v = 0;
-        for (int i = 0; i < 8; ++i) v |= uint64_t(b[off + i]) << (8 * i);
-        return v;
-    };
-    File f;
-    f.kind  = Kind(b[5]);
-    f.count = get64(8);
-    uint64_t plen = get64(16);
-    uint64_t csum = get64(24);
-    if (plen > uint64_t(b.size() - HDR_SIZE)) return fail("truncated payload");
-    if (plen != uint64_t(b.size() - HDR_SIZE)) return fail("unexpected trailing file data");
+    if (b.size() < 4) return fail("file too short");
+    if (std::memcmp(b.data(), "DXF1", 4) == 0) {
+        if (b.size() < HDR_SIZE) return fail("legacy DXF1 file too short");
+        if (b[4] != VERSION) return fail("unsupported DXF1 version");
+        if (b[5] > uint8_t(Kind::Lz)) return fail("unknown DX codec kind");
+        auto get64 = [&](size_t off) {
+            uint64_t v = 0;
+            for (int i = 0; i < 8; ++i) v |= uint64_t(b[off + i]) << (8 * i);
+            return v;
+        };
+        const uint64_t count = get64(8), plen = get64(16), checksum = get64(24);
+        if (plen != uint64_t(b.size() - HDR_SIZE)) return fail("legacy DXF1 payload length mismatch");
+        File f; f.kind = Kind(b[5]); f.count = count;
+        f.payload.assign(b.begin() + HDR_SIZE, b.end());
+        if (fnv1a(f.payload.data(), f.payload.size()) != checksum) return fail("legacy DXF1 checksum mismatch");
+        return f;
+    }
+    if (std::memcmp(b.data(), "DXF3", 4) != 0) return fail("bad DX magic");
+    if (b.size() < 10) return fail("compact DXF3 file too short");
+    if (b[4] != 3) return fail("unsupported DXF3 version");
     if (b[5] > uint8_t(Kind::Lz)) return fail("unknown DX codec kind");
-    f.payload.assign(b.begin() + HDR_SIZE, b.end());
-    if (fnv1a(f.payload.data(), f.payload.size()) != csum) return fail("checksum mismatch");
+    size_t pos = 6; uint64_t count = 0; unsigned shift = 0; bool terminated = false;
+    while (pos < b.size() && shift <= 63) {
+        const uint8_t byte = b[pos++];
+        if (shift == 63 && (byte & 0x7E)) return fail("DX character count varint overflow");
+        count |= uint64_t(byte & 0x7F) << shift;
+        if (!(byte & 0x80)) { terminated = true; break; }
+        shift += 7;
+    }
+    if (!terminated) return fail("truncated DX character count");
+    if (b.size() - pos < 4) return fail("truncated DX checksum");
+    const uint32_t expectedCrc = uint32_t(b[pos]) | (uint32_t(b[pos+1]) << 8) |
+        (uint32_t(b[pos+2]) << 16) | (uint32_t(b[pos+3]) << 24);
+    pos += 4;
+    File f; f.kind = Kind(b[5]); f.count = count;
+    f.payload.assign(b.begin() + static_cast<ptrdiff_t>(pos), b.end());
+    if (crc32(f.payload.data(), f.payload.size()) != expectedCrc) return fail("DXF3 CRC32 checksum mismatch");
     return f;
 }
-
 std::string materialize(const File& f) {
     switch (f.kind) {
         case Kind::Packed:  return decPacked(f.payload, f.count);
