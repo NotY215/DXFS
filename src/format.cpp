@@ -2,6 +2,7 @@
 #include "dx/bigint.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <stdexcept>
 #include <limits>
@@ -88,22 +89,63 @@ static std::vector<uint8_t> encPacked(const std::string& d) {
         return (c >= '0' && c <= '9') || c == '.';
     });
     if (!decimalOnly) {
-        // Flag 2: exact 7-bit ASCII packing. Supports every ASCII byte 0..127.
-        out.push_back(2);
-        uint32_t bits = 0;
-        unsigned available = 0;
+        std::array<uint64_t, 2> seen{};
         for (unsigned char ch : d) {
             if (ch > 0x7F) throw std::runtime_error("DX Packed text currently supports ASCII only");
-            bits |= uint32_t(ch) << available;
-            available += 7;
-            while (available >= 8) {
-                out.push_back(uint8_t(bits & 0xFF));
-                bits >>= 8;
-                available -= 8;
+            seen[ch >> 6] |= uint64_t(1) << (ch & 63);
+        }
+        std::vector<uint8_t> alphabet;
+        for (unsigned ch = 0; ch < 128; ++ch)
+            if (seen[ch >> 6] & (uint64_t(1) << (ch & 63)))
+                alphabet.push_back(static_cast<uint8_t>(ch));
+
+        std::vector<int16_t> code(128, -1);
+        for (size_t i = 0; i < alphabet.size(); ++i) code[alphabet[i]] = static_cast<int16_t>(i);
+
+        std::vector<uint8_t> sevenBit;
+        sevenBit.reserve(1 + (d.size() * 7 + 7) / 8);
+        sevenBit.push_back(2);
+        uint32_t sevenBits = 0;
+        unsigned sevenAvailable = 0;
+        for (unsigned char ch : d) {
+            sevenBits |= uint32_t(ch) << sevenAvailable;
+            sevenAvailable += 7;
+            while (sevenAvailable >= 8) {
+                sevenBit.push_back(uint8_t(sevenBits & 0xFF));
+                sevenBits >>= 8;
+                sevenAvailable -= 8;
             }
         }
-        if (available) out.push_back(uint8_t(bits & 0xFF));
-        return out;
+        if (sevenAvailable) sevenBit.push_back(uint8_t(sevenBits & 0xFF));
+
+        if (alphabet.size() <= 1) {
+            std::vector<uint8_t> compact{3, static_cast<uint8_t>(alphabet.size())};
+            if (!alphabet.empty()) compact.push_back(alphabet[0]);
+            return compact.size() < sevenBit.size() ? compact : sevenBit;
+        }
+
+        unsigned width = 0;
+        size_t capacity = 1;
+        while (capacity < alphabet.size()) { ++width; capacity <<= 1; }
+        std::vector<uint8_t> compact;
+        compact.reserve(2 + alphabet.size() + (d.size() * width + 7) / 8);
+        compact.push_back(3);
+        compact.push_back(static_cast<uint8_t>(alphabet.size()));
+        compact.insert(compact.end(), alphabet.begin(), alphabet.end());
+
+        uint32_t indexBits = 0;
+        unsigned indexAvailable = 0;
+        for (unsigned char ch : d) {
+            indexBits |= uint32_t(code[ch]) << indexAvailable;
+            indexAvailable += width;
+            while (indexAvailable >= 8) {
+                compact.push_back(uint8_t(indexBits & 0xFF));
+                indexBits >>= 8;
+                indexAvailable -= 8;
+            }
+        }
+        if (indexAvailable) compact.push_back(uint8_t(indexBits & 0xFF));
+        return compact.size() < sevenBit.size() ? compact : sevenBit;
     }
     out.push_back(dot ? 1 : 0);
 
@@ -160,6 +202,50 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
             }
         }
         if (produced != count) throw std::runtime_error("truncated 7-bit packed payload");
+        return out;
+    } else if (flag == 3) {
+        if (p.size() < 2) throw std::runtime_error("truncated adaptive alphabet header");
+        const unsigned alphabetSize = p[1];
+        if (alphabetSize > 128) throw std::runtime_error("invalid adaptive alphabet size");
+        if (alphabetSize == 0) {
+            if (count != 0 || p.size() != 2) throw std::runtime_error("invalid empty adaptive alphabet");
+            return out;
+        }
+        if (p.size() < 2 + alphabetSize) throw std::runtime_error("truncated adaptive alphabet table");
+        std::array<bool, 128> seenSymbols{};
+        for (unsigned i = 0; i < alphabetSize; ++i) {
+            uint8_t ch = p[2 + i];
+            if (ch > 0x7F || seenSymbols[ch]) throw std::runtime_error("invalid adaptive alphabet symbol");
+            seenSymbols[ch] = true;
+        }
+        size_t pos = 2 + alphabetSize;
+        if (alphabetSize == 1) {
+            if (p.size() != pos) throw std::runtime_error("unexpected singleton alphabet data");
+            return std::string(static_cast<size_t>(count), char(p[2]));
+        }
+        unsigned width = 0;
+        size_t capacity = 1;
+        while (capacity < alphabetSize) { ++width; capacity <<= 1; }
+        if (count > ((std::numeric_limits<uint64_t>::max)() - 7) / width)
+            throw std::runtime_error("adaptive alphabet character count overflow");
+        const uint64_t dataBytes = (count * width + 7) / 8;
+        if (dataBytes != p.size() - pos) throw std::runtime_error("invalid adaptive alphabet payload length");
+        uint32_t bits = 0;
+        unsigned available = 0;
+        uint64_t produced = 0;
+        while (produced < count) {
+            while (available < width) {
+                if (pos >= p.size()) throw std::runtime_error("truncated adaptive alphabet data");
+                bits |= uint32_t(p[pos++]) << available;
+                available += 8;
+            }
+            uint32_t index = bits & ((uint32_t(1) << width) - 1);
+            bits >>= width;
+            available -= width;
+            if (index >= alphabetSize) throw std::runtime_error("adaptive alphabet index out of range");
+            out.push_back(char(p[2 + index]));
+            ++produced;
+        }
         return out;
     } else if (flag == 0) {
         constexpr size_t PER = 19;
