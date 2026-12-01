@@ -51,9 +51,11 @@ int main() {
         skewedText.append(12000, 'A');
         skewedText.append(1500, 'B');
         skewedText.append(500, 'C');
-        dx::File entropyPacked = dx::encode(skewedText, "packed");
-        require(!entropyPacked.payload.empty() && entropyPacked.payload[0] == 5,
-                "skewed text did not select DXH adaptive Huffman storage");
+        auto huffmanPayload = dx::encHuffmanExported(skewedText);
+        require(!huffmanPayload.empty() && huffmanPayload[0] == 5,
+                "DXH encoder did not emit its representation marker");
+        require(dx::decHuffmanExported(huffmanPayload, skewedText.size()) == skewedText,
+                "DXH direct round-trip changed source bytes");
         roundTrip(skewedText);
 
         std::string alternating;
