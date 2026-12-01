@@ -317,7 +317,7 @@ struct Editor {
             for (int i = 0; i < 8; ++i) f.payload.push_back(uint8_t(seed >> (8 * i)));
         } else if (kind == "pattern") {
             std::string pat = arg.empty() ? std::string("0123456789") : arg;
-            if (!dx::isDigits(pat)) { message = "pattern must be digits"; return; }
+            if (!dx::isDigitStream(pat)) { message = "pattern must be digits"; return; }
             std::string sample;
             sample.reserve(size_t(n));
             for (uint64_t i = 0; i < n; ++i) sample.push_back(pat[i % pat.size()]);
