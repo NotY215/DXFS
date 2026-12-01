@@ -233,9 +233,9 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
             if (ch > 0x7F || seenSymbols[ch]) throw std::runtime_error("invalid adaptive alphabet symbol");
             seenSymbols[ch] = true;
         }
-        size_t pos = 2 + alphabetSize;
+        size_t alphabetPos = 2 + alphabetSize;
         if (alphabetSize == 1) {
-            if (p.size() != pos) throw std::runtime_error("unexpected singleton alphabet data");
+            if (p.size() != alphabetPos) throw std::runtime_error("unexpected singleton alphabet data");
             return std::string(static_cast<size_t>(count), char(p[2]));
         }
         unsigned width = 0;
@@ -244,14 +244,14 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
         if (count > ((std::numeric_limits<uint64_t>::max)() - 7) / width)
             throw std::runtime_error("adaptive alphabet character count overflow");
         const uint64_t dataBytes = (count * width + 7) / 8;
-        if (dataBytes != p.size() - pos) throw std::runtime_error("invalid adaptive alphabet payload length");
+        if (dataBytes != p.size() - alphabetPos) throw std::runtime_error("invalid adaptive alphabet payload length");
         uint32_t bits = 0;
         unsigned available = 0;
         uint64_t produced = 0;
         while (produced < count) {
             while (available < width) {
-                if (pos >= p.size()) throw std::runtime_error("truncated adaptive alphabet data");
-                bits |= uint32_t(p[pos++]) << available;
+                if (alphabetPos >= p.size()) throw std::runtime_error("truncated adaptive alphabet data");
+                bits |= uint32_t(p[alphabetPos++]) << available;
                 available += 8;
             }
             uint32_t index = bits & ((uint32_t(1) << width) - 1);
