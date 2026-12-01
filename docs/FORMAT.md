@@ -91,3 +91,26 @@ alphabet size and character count, so no per-block metadata is needed.
 
 The encoder compares the complete flag-2, flag-3 and flag-4 payload sizes and
 selects the smallest. The decoder uses integer division and remainder only.
+
+### Flag 5: DXH adaptive canonical Huffman
+
+DXH builds a frequency table from the actual input and derives a deterministic
+Huffman code for each distinct ASCII symbol. The payload layout is:
+
+1. Flag byte `5`.
+2. One-byte alphabet size (2 through 128).
+3. Sorted symbol bytes.
+4. One code-length byte for each symbol, in the same order.
+5. The canonical Huffman bitstream, packed most-significant bit first.
+
+The decoder reconstructs canonical codes from the symbol and code-length
+tables, builds a prefix tree, and restores exactly the declared character
+count. No original text, external dictionary, or generator descriptor is
+stored. DXH is useful when symbol frequencies are skewed: common characters
+receive shorter codes and rare characters receive longer codes. The table has
+a fixed per-symbol cost, so it is not expected to win on every input.
+
+The Packed encoder compares the complete DXH payload with 7-bit ASCII,
+adaptive fixed-width alphabet, and mixed-radix candidates. DXH is selected
+only when its complete payload is strictly smaller. This is a statistical
+representation, not a promise to beat ASCII for every possible input.
