@@ -14,12 +14,12 @@ All multi-byte fixed-width values are little-endian. The compact header is:
 | Version | 1 byte | `3` |
 | Kind | 1 byte | Packed = 0 |
 | Character count | 1-10 bytes | Unsigned base-128 varint |
-| Payload CRC32 | 4 bytes | CRC-32/ISO-HDLC of payload |
+| CRC32 | 4 bytes | CRC-32/ISO-HDLC of codec, character count and payload |
 | Payload | Remaining bytes | Packed representation |
 
 The payload length is derived from the file length. No separate 8-byte payload
 length field is needed. The reader validates the magic, version, kind, count
-varint, checksum and codec-specific payload size.
+varint, checksum over metadata and payload, and codec-specific payload size.
 
 DXF1 remains readable with its 32-byte header and FNV-1a 64-bit payload
 checksum. DXF2 remains the independent indexed block format used by the
@@ -71,7 +71,7 @@ silently normalized or converted.
 
 The file count is a byte/character count for this ASCII-only representation.
 The original bytes are reconstructed exactly. CRC32 detects accidental
-payload corruption; it is not a cryptographic authenticity mechanism.
+metadata or payload corruption; it is not a cryptographic authenticity mechanism.
 
 ## Size accounting
 
