@@ -42,6 +42,18 @@ int main() {
                 "two-symbol text did not select adaptive alphabet storage");
         roundTrip(twoSymbols);
 
+        std::string threeSymbols;
+        threeSymbols.reserve(30000);
+        for (int i = 0; i < 10000; ++i) {
+            threeSymbols.push_back("ABC"[i % 3]);
+            threeSymbols.push_back("ABC"[(i + 1) % 3]);
+            threeSymbols.push_back("ABC"[(i + 2) % 3]);
+        }
+        dx::File mixedRadix = dx::encode(threeSymbols, "packed");
+        require(!mixedRadix.payload.empty() && mixedRadix.payload[0] == 4,
+                "three-symbol text did not select mixed-radix alphabet storage");
+        roundTrip(threeSymbols);
+
         dx::File singleton = dx::encode(std::string(10000, 'Z'), "packed");
         require(singleton.payload.size() == 3 && singleton.payload[0] == 3,
                 "singleton alphabet representation is not minimal");
