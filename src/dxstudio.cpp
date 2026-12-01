@@ -498,12 +498,7 @@ static void loadFileWorker(HWND hwnd, std::string path,
                     result->digits = dx::materialize(result->file);
                 }
             } else {
-                std::string raw(bytes.begin(), bytes.end());
-                result->digits = dx::normalizeDigitStream(raw);
-                if (result->digits.empty() && !raw.empty())
-                    throw std::runtime_error(err.empty() ? "Not a DX file or digit text" : err);
-                result->file.kind = dx::Kind::Packed;
-                result->file.count = result->digits.size();
+                throw std::runtime_error(err.empty() ? "Invalid or unsupported DX file" : err);
             }
         }
     } catch (const std::exception& e) {
@@ -1162,7 +1157,7 @@ static void doOpen() {
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g.hwnd;
-    ofn.lpstrFilter = L"DX Files (*.dx)\0*.dx\0Digit Text (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"DX Files (*.dx)\0*.dx\0";
     ofn.lpstrFile = fn;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
