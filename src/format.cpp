@@ -17,14 +17,16 @@ static uint64_t fnv1a(const uint8_t* p, size_t n) {
     return h;
 }
 
-static uint32_t crc32(const uint8_t* data, size_t size) {
-    uint32_t crc = 0xFFFFFFFFu;
+static uint32_t crc32Update(uint32_t crc, const uint8_t* data, size_t size) {
     for (size_t i = 0; i < size; ++i) {
         crc ^= data[i];
         for (unsigned bit = 0; bit < 8; ++bit)
             crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
     }
-    return ~crc;
+    return crc;
+}
+static uint32_t crc32(const uint8_t* data, size_t size) {
+    return ~crc32Update(0xFFFFFFFFu, data, size);
 }
 static void putVarint(std::vector<uint8_t>& out, uint64_t v) {
     while (v >= 0x80) { out.push_back(uint8_t(v) | 0x80); v >>= 7; }
@@ -693,7 +695,9 @@ std::vector<uint8_t> serialize(const File& f) {
     out.push_back(3);
     out.push_back(uint8_t(f.kind));
     putVarint(out, f.count);
-    const uint32_t checksum = crc32(f.payload.data(), f.payload.size());
+    uint32_t crc = crc32Update(0xFFFFFFFFu, out.data() + 5, out.size() - 5);
+    crc = crc32Update(crc, f.payload.data(), f.payload.size());
+    const uint32_t checksum = ~crc;
     for (unsigned i = 0; i < 4; ++i) out.push_back(uint8_t(checksum >> (8 * i)));
     out.insert(out.end(), f.payload.begin(), f.payload.end());
     return out;
@@ -737,7 +741,9 @@ std::optional<File> deserialize(const std::vector<uint8_t>& b, std::string* err)
     pos += 4;
     File f; f.kind = Kind(b[5]); f.count = count;
     f.payload.assign(b.begin() + static_cast<ptrdiff_t>(pos), b.end());
-    if (crc32(f.payload.data(), f.payload.size()) != expectedCrc) return fail("DXF3 CRC32 checksum mismatch");
+    uint32_t crc = crc32Update(0xFFFFFFFFu, b.data() + 5, pos - 5 - 4);
+    crc = crc32Update(crc, f.payload.data(), f.payload.size());
+    if (~crc != expectedCrc) return fail("DXF3 CRC32 checksum mismatch");
     return f;
 }
 std::string materialize(const File& f) {
