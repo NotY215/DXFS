@@ -46,6 +46,15 @@ int main() {
                 "two-symbol text did not select adaptive alphabet storage");
         roundTrip(twoSymbols);
 
+        std::string skewedText;
+        skewedText.append(12000, 'A');
+        skewedText.append(1500, 'B');
+        skewedText.append(500, 'C');
+        dx::File entropyPacked = dx::encode(skewedText, "packed");
+        require(!entropyPacked.payload.empty() && entropyPacked.payload[0] == 5,
+                "skewed text did not select DXH adaptive Huffman storage");
+        roundTrip(skewedText);
+
         std::string threeSymbols;
         threeSymbols.reserve(30000);
         for (int i = 0; i < 10000; ++i) {
