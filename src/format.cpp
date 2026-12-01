@@ -264,6 +264,10 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
         return out;
     } else if (flag == 0) {
         constexpr size_t PER = 19;
+        const uint64_t groups = count / PER + (count % PER != 0);
+        if (groups > (uint64_t((std::numeric_limits<size_t>::max)()) - 1) / 8 ||
+            p.size() != 1 + size_t(groups) * 8)
+            throw std::runtime_error("invalid base-10 Packed payload length");
         while (rem > 0 && pos + 8 <= p.size()) {
             uint64_t v = 0;
             for (int b = 0; b < 8; ++b) v |= uint64_t(p[pos + b]) << (8 * b);
@@ -276,6 +280,10 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
         }
     } else if (flag == 1) {
         constexpr size_t PER = 18;
+        const uint64_t groups = count / PER + (count % PER != 0);
+        if (groups > (uint64_t((std::numeric_limits<size_t>::max)()) - 1) / 8 ||
+            p.size() != 1 + size_t(groups) * 8)
+            throw std::runtime_error("invalid base-11 Packed payload length");
         while (rem > 0 && pos + 8 <= p.size()) {
             uint64_t v = 0;
             for (int b = 0; b < 8; ++b) v |= uint64_t(p[pos + b]) << (8 * b);
