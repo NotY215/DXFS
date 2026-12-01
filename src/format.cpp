@@ -155,7 +155,40 @@ static std::vector<uint8_t> encPacked(const std::string& d) {
             }
         }
         if (indexAvailable) compact.push_back(uint8_t(indexBits & 0xFF));
-        return compact.size() < sevenBit.size() ? compact : sevenBit;
+
+        // Flag 4: blockwise base-N alphabet encoding.
+        uint64_t groupPower = 1;
+        unsigned groupSize = 0;
+        while (groupPower <= (std::numeric_limits<uint64_t>::max)() / alphabet.size()) {
+            groupPower *= alphabet.size();
+            ++groupSize;
+        }
+        std::vector<uint8_t> mixed{4, static_cast<uint8_t>(alphabet.size())};
+        mixed.insert(mixed.end(), alphabet.begin(), alphabet.end());
+
+        auto byteWidthForPower = [](uint64_t power) -> unsigned {
+            for (unsigned bytes = 1; bytes < 8; ++bytes)
+                if (power <= (uint64_t(1) << (bytes * 8))) return bytes;
+            return 8;
+        };
+        for (size_t offset = 0; offset < d.size();) {
+            const size_t take = (std::min)(size_t(groupSize), d.size() - offset);
+            uint64_t value = 0;
+            for (size_t j = take; j > 0; --j)
+                value = value * alphabet.size() +
+                    uint64_t(code[static_cast<unsigned char>(d[offset + j - 1])]);
+            uint64_t power = 1;
+            for (size_t j = 0; j < take; ++j) power *= alphabet.size();
+            const unsigned bytes = take == groupSize ? 8u : byteWidthForPower(power);
+            for (unsigned j = 0; j < bytes; ++j)
+                mixed.push_back(uint8_t(value >> (j * 8)));
+            offset += take;
+        }
+
+        const std::vector<uint8_t>* best = &sevenBit;
+        if (compact.size() < best->size()) best = &compact;
+        if (mixed.size() < best->size()) best = &mixed;
+        return *best;
     }
     out.push_back(dot ? 1 : 0);
 
@@ -260,6 +293,65 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
             if (index >= alphabetSize) throw std::runtime_error("adaptive alphabet index out of range");
             out.push_back(char(p[2 + index]));
             ++produced;
+        }
+        return out;
+    } else if (flag == 4) {
+        if (p.size() < 2) throw std::runtime_error("truncated mixed-radix alphabet header");
+        const unsigned alphabetSize = p[1];
+        if (alphabetSize < 2 || alphabetSize > 128)
+            throw std::runtime_error("invalid mixed-radix alphabet size");
+        if (p.size() < 2 + alphabetSize)
+            throw std::runtime_error("truncated mixed-radix alphabet table");
+        std::array<bool, 128> seenSymbols{};
+        for (unsigned i = 0; i < alphabetSize; ++i) {
+            uint8_t ch = p[2 + i];
+            if (ch > 0x7F || seenSymbols[ch])
+                throw std::runtime_error("invalid mixed-radix alphabet symbol");
+            seenSymbols[ch] = true;
+        }
+        uint64_t groupPower = 1;
+        unsigned groupSize = 0;
+        while (groupPower <= (std::numeric_limits<uint64_t>::max)() / alphabetSize) {
+            groupPower *= alphabetSize;
+            ++groupSize;
+        }
+        auto byteWidthForPower = [](uint64_t power) -> unsigned {
+            for (unsigned bytes = 1; bytes < 8; ++bytes)
+                if (power <= (uint64_t(1) << (bytes * 8))) return bytes;
+            return 8;
+        };
+        const uint64_t fullGroups = count / groupSize;
+        const size_t tailCount = size_t(count % groupSize);
+        if (fullGroups > (uint64_t((std::numeric_limits<size_t>::max)()) / 8))
+            throw std::runtime_error("mixed-radix payload size overflow");
+        uint64_t expectedData = fullGroups * 8;
+        if (tailCount) {
+            uint64_t tailPower = 1;
+            for (size_t i = 0; i < tailCount; ++i) tailPower *= alphabetSize;
+            expectedData += byteWidthForPower(tailPower);
+        }
+        const size_t tableEnd = 2 + alphabetSize;
+        if (expectedData != p.size() - tableEnd)
+            throw std::runtime_error("invalid mixed-radix payload length");
+        size_t posMixed = tableEnd;
+        uint64_t produced = 0;
+        while (produced < count) {
+            const size_t take = size_t((std::min<uint64_t>)(groupSize, count - produced));
+            uint64_t power = 1;
+            for (size_t i = 0; i < take; ++i) power *= alphabetSize;
+            const unsigned bytes = take == groupSize ? 8u : byteWidthForPower(power);
+            uint64_t value = 0;
+            for (unsigned i = 0; i < bytes; ++i)
+                value |= uint64_t(p[posMixed++]) << (i * 8);
+            if (value >= power)
+                throw std::runtime_error("mixed-radix block value out of range");
+            for (size_t i = 0; i < take; ++i) {
+                const unsigned index = unsigned(value % alphabetSize);
+                value /= alphabetSize;
+                out.push_back(char(p[2 + index]));
+            }
+            if (value != 0) throw std::runtime_error("nonzero mixed-radix block remainder");
+            produced += take;
         }
         return out;
     } else if (flag == 0) {
