@@ -33,6 +33,10 @@ int main() {
         std::string allAscii;
         for (int i = 0; i < 128; ++i) allAscii.push_back(char(i));
         roundTrip(allAscii);
+        bool rejectedNonAscii = false;
+        try { (void)dx::encode(std::string(1, char(0x80)), "packed"); }
+        catch (const std::exception&) { rejectedNonAscii = true; }
+        require(rejectedNonAscii, "non-ASCII input was not rejected explicitly");
 
         std::string twoSymbols;
         twoSymbols.reserve(20000);
