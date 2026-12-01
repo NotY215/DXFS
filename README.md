@@ -2,8 +2,8 @@
 
 DXFS is a native character-and-digit storage format and editor written in C++20.
 A `.dx` file stores supported ASCII character sequences in DXFS's own Packed
-representation inside the compact DXF3 container. DXF1 files remain readable. It is not intended to be a wrapper around an intermediate
-TXT, DOCX, PDF or archive file.
+representation inside the compact DXF3 container. DXF1 files remain readable.
+It is not intended to be a wrapper around an intermediate TXT, DOCX, PDF or archive file.
 
 ## Native Packed storage
 
@@ -86,7 +86,8 @@ The Benchmark button and Tools > Benchmark Character Storage command:
 - Verify exact reconstruction by decoding the generated DX file.
 - Compare complete TXT and DX file sizes, including the compact DXF3 header and checksum.
 - Report uppercase/lowercase letters, digits, spaces and symbols.
-- Report each generated character's frequency and its 7-bit payload cost for the random printable-ASCII sample.\n- Run a six-alphabet efficiency sweep from two symbols through the full printable ASCII set, comparing selected Packed representations.
+- Report each generated character's frequency and its 7-bit payload cost for the random printable-ASCII sample.
+- Run a six-alphabet efficiency sweep from two symbols through the full printable ASCII set, comparing selected Packed representations.
 - Write a full report to `benchmark_report.txt` and display it in a
   scrollable report window.
 
