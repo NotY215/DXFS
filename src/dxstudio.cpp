@@ -1094,7 +1094,7 @@ static void runBenchmark() {
             "AB", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
-            " !\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+            R"DX( !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~)DX"
         };
         for (const auto& pool : pools) {
             std::string probe;
@@ -1114,7 +1114,9 @@ static void runBenchmark() {
         }
         out << "\r\nNOTES\r\n"
             << "- TXT stores each generated ASCII character as one byte.\r\n"
-            << "- DX stores each ASCII character in 7 bits, packed continuously.\r\n"
+            << "- DX chooses between 7-bit bytes and alphabet-index packing.\r\n"
+            << "- The random printable sample usually uses the 7-bit path because its\r\n"
+            << "  alphabet is too large for the alphabet-table overhead to pay off.\r\n"
             << "- Per-character DX byte values are theoretical fractional allocations;\r\n"
             << "  bit contributions are exact, but byte boundaries are shared.\r\n"
             << "- The DX size includes its container header, so small samples may\r\n"
