@@ -1048,8 +1048,8 @@ static void runBenchmark() {
             << "Round-trip: " << (exact ? "PASS - every byte reconstructed exactly" : "FAIL") << "\r\n\r\n"
             << "FILE SIZE COMPARISON\r\n"
             << "TXT file: " << txtSize << " bytes\r\n"
-            << "DX file : " << dxSize << " bytes (including " << dx::HDR_SIZE
-            << "-byte header and packed flag)\r\n"
+            << "DX file : " << dxSize << " bytes (including " << (dxBytes.size() - encoded.payload.size())
+            << "-byte compact header and packed flag)\r\n"
             << "DX payload: " << encoded.payload.size() << " bytes\r\n"
             << "Difference (TXT - DX): " << saved << " bytes\r\n"
             << "Difference percentage: " << std::fixed << std::setprecision(3)
