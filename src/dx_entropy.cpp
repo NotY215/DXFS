@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <queue>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
