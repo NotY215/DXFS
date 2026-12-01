@@ -26,6 +26,8 @@ trade-off, not a claim that every possible input can be made smaller.
 Older DX codec kinds remain readable for backward compatibility. DX Studio's
 current save path writes the native Packed representation only.
 
+Format internals and byte layouts are documented in [docs/FORMAT.md](docs/FORMAT.md).
+
 ## Build
 
 Requirements:
@@ -105,7 +107,7 @@ Studio save operation.
 
 CTest includes packed digit round-trip, repeated-data round-trip, adaptive
 alphabet round-trip, ASCII text round-trip, π generation, decimal-point
-round-trip and DXF2 block-store validation.
+round-trip, DXF1 compatibility, CRC validation and DXF2 block-store validation.
 
 ```sh
 ctest --test-dir build -C Release --output-on-failure
