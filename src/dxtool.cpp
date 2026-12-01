@@ -35,7 +35,7 @@ static void writeText(const std::string& p, const std::string& s) {
 
 static void usage() {
     std::puts(
-        "dxtool — DX digit container utility\n"
+        "dxtool — DXFS native character storage utility\n"
         "\n"
         "  dxtool pack   <in.txt> <out.dx>\n"
         "  dxtool unpack <in.dx>  <out.txt>\n"
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
 
     try {
         if (cmd == "pack") {
-            if (argc < 4) { usage(); return 1; }
+            if (argc != 4) { usage(); return 1; }
             std::string raw = readText(argv[2]);
             // Preserve the complete input text. Packed handles ASCII text and digit streams.
             dx::File f = dx::encode(raw, "packed");
