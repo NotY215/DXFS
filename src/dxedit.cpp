@@ -88,7 +88,6 @@ struct Editor {
     std::string path;
     dx::File    file;
     std::string digits;
-    std::string encMode = "packed";
 
     uint64_t cursor   = 0;
     uint64_t topLine  = 0;
