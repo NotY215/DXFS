@@ -78,3 +78,16 @@ payload corruption; it is not a cryptographic authenticity mechanism.
 A DX file's size includes the compact header, checksum, payload flag, alphabet
 table where used, and packed character data. Comparisons with TXT must use the
 complete serialized DX file, not only its payload.
+
+### Flag 4: mixed-radix alphabet blocks
+
+For alphabets where fixed-width indexes waste many code values, the encoder
+also evaluates blockwise base-N storage. Each block is interpreted as one
+integer in base N, where N is the alphabet size. The largest block length
+whose full value fits in 64 bits is used. Full blocks occupy 8 bytes; the
+final partial block uses the minimum whole-byte width that can represent all
+of its possible values. The block length and final width are derived from the
+alphabet size and character count, so no per-block metadata is needed.
+
+The encoder compares the complete flag-2, flag-3 and flag-4 payload sizes and
+selects the smallest. The decoder uses integer division and remainder only.
