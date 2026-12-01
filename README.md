@@ -12,8 +12,8 @@ spaces, punctuation, symbols and ASCII control characters.
 
 - Digit-only streams retain the existing base-10 packed representation.
 - Digit streams containing a decimal point retain the existing base-11 packed representation.
-- General ASCII text compares continuous 7-bit packing with adaptive per-file alphabet packing.
-- Adaptive alphabet packing stores each distinct ASCII symbol once and encodes symbol indexes using the minimum fixed bit width.
+- General ASCII text compares continuous 7-bit, adaptive fixed-width alphabet, and blockwise mixed-radix alphabet storage.
+- Alphabet representations store each distinct ASCII symbol once. Fixed-width indexes are fast; mixed-radix blocks reduce unused code space for alphabet sizes such as 3, 10, 26 and 36.
 - The encoder selects the smaller native representation; the decoder reconstructs the exact original bytes.
 - The compact DXF3 header and CRC32 are included in every size measurement. DXF1 files remain readable.
 
