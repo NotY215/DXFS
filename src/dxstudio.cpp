@@ -1039,7 +1039,7 @@ static void runBenchmark() {
             << "Generated sample: " << SAMPLE_COUNT << " printable ASCII characters\r\n"
             << "Random seed: " << seed << "\r\n"
             << "Alphabet: ASCII 32..126 (95 possible characters)\r\n"
-            << "DX method: Packed, auto-selected 7-bit or adaptive alphabet payload\r\n"
+            << "DX method: Packed, auto-selected 7-bit, fixed-width alphabet or mixed-radix payload\r\n"
             << "Round-trip: " << (exact ? "PASS - every byte reconstructed exactly" : "FAIL") << "\r\n\r\n"
             << "FILE SIZE COMPARISON\r\n"
             << "TXT file: " << txtSize << " bytes\r\n"
@@ -1083,8 +1083,8 @@ static void runBenchmark() {
                 << (double(count) * 7.0 / 8.0) << "\r\n";
         }
         out << "\r\nCHARACTER-SET EFFICIENCY SWEEP (same 100,000-character length)\r\n"
-            << "Alphabet  TXT bytes  DX bytes  DX payload  Saved bytes  Saved %\r\n"
-            << "----------------------------------------------------------------\r\n";
+            << "Alphabet  Flag  TXT bytes  DX bytes  DX payload  Saved bytes  Saved %\r\n"
+            << "-----------------------------------------------------------------------\r\n";
         const std::array<std::string, 6> pools = {
             "AB", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
@@ -1100,6 +1100,7 @@ static void runBenchmark() {
             const size_t probeSize = dx::serialize(probeFile).size();
             const int64_t probeSaved = int64_t(probe.size()) - int64_t(probeSize);
             out << std::setw(8) << pool.size()
+                << "  " << std::setw(4) << unsigned(probeFile.payload.empty() ? 255 : probeFile.payload[0])
                 << "  " << std::setw(9) << probe.size()
                 << "  " << std::setw(8) << probeSize
                 << "  " << std::setw(10) << probeFile.payload.size()
@@ -1109,7 +1110,8 @@ static void runBenchmark() {
         }
         out << "\r\nNOTES\r\n"
             << "- TXT stores each generated ASCII character as one byte.\r\n"
-            << "- DX chooses between 7-bit bytes and alphabet-index packing.\r\n"
+            << "- DX chooses the smallest of 7-bit, fixed-width alphabet indexes, and\r\n"
+            << "  blockwise mixed-radix alphabet blocks.\r\n"
             << "- The random printable sample usually uses the 7-bit path because its\r\n"
             << "  alphabet is too large for the alphabet-table overhead to pay off.\r\n"
             << "- Per-character DX byte values are theoretical fractional allocations;\r\n"
