@@ -1044,7 +1044,7 @@ static void runBenchmark() {
             << "Generated sample: " << SAMPLE_COUNT << " printable ASCII characters\r\n"
             << "Random seed: " << seed << "\r\n"
             << "Alphabet: ASCII 32..126 (95 possible characters)\r\n"
-            << "DX method: Packed, 7-bit ASCII payload\r\n"
+            << "DX method: Packed, auto-selected 7-bit or adaptive alphabet payload\r\n"
             << "Round-trip: " << (exact ? "PASS - every byte reconstructed exactly" : "FAIL") << "\r\n\r\n"
             << "FILE SIZE COMPARISON\r\n"
             << "TXT file: " << txtSize << " bytes\r\n"
@@ -1086,6 +1086,31 @@ static void runBenchmark() {
                 << "   " << std::setw(8) << (count * 7)
                 << "   " << std::setw(14) << std::setprecision(2)
                 << (double(count) * 7.0 / 8.0) << "\r\n";
+        }
+        out << "\r\nCHARACTER-SET EFFICIENCY SWEEP (same 100,000-character length)\r\n"
+            << "Alphabet  TXT bytes  DX bytes  DX payload  Saved bytes  Saved %\r\n"
+            << "----------------------------------------------------------------\r\n";
+        const std::array<std::string, 6> pools = {
+            "AB", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+            " !\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+        };
+        for (const auto& pool : pools) {
+            std::string probe;
+            probe.reserve(SAMPLE_COUNT);
+            for (size_t i = 0; i < SAMPLE_COUNT; ++i)
+                probe.push_back(pool[(i * 37 + i / 11) % pool.size()]);
+            dx::File probeFile = dx::encode(probe, "packed");
+            const size_t probeSize = dx::serialize(probeFile).size();
+            const int64_t probeSaved = int64_t(probe.size()) - int64_t(probeSize);
+            out << std::setw(8) << pool.size()
+                << "  " << std::setw(9) << probe.size()
+                << "  " << std::setw(8) << probeSize
+                << "  " << std::setw(10) << probeFile.payload.size()
+                << "  " << std::setw(11) << probeSaved
+                << "  " << std::setw(7) << std::setprecision(3)
+                << (double(probeSaved) * 100.0 / double(probe.size())) << "%\r\n";
         }
         out << "\r\nNOTES\r\n"
             << "- TXT stores each generated ASCII character as one byte.\r\n"
