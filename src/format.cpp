@@ -25,9 +25,6 @@ static uint32_t crc32Update(uint32_t crc, const uint8_t* data, size_t size) {
     }
     return crc;
 }
-static uint32_t crc32(const uint8_t* data, size_t size) {
-    return ~crc32Update(0xFFFFFFFFu, data, size);
-}
 static void putVarint(std::vector<uint8_t>& out, uint64_t v) {
     while (v >= 0x80) { out.push_back(uint8_t(v) | 0x80); v >>= 7; }
     out.push_back(uint8_t(v));
