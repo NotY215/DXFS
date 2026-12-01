@@ -12,11 +12,14 @@ spaces, punctuation, symbols and ASCII control characters.
 
 - Digit-only streams retain the existing base-10 packed representation.
 - Digit streams containing a decimal point retain the existing base-11 packed representation.
-- General ASCII text compares continuous 7-bit packing with adaptive per-file alphabet packing.\n- Adaptive alphabet packing stores each distinct ASCII symbol once and encodes symbol indexes using the minimum fixed bit width.\n- The encoder selects the smaller native representation; the decoder reconstructs the exact original bytes.
+- General ASCII text compares continuous 7-bit packing with adaptive per-file alphabet packing.
+- Adaptive alphabet packing stores each distinct ASCII symbol once and encodes symbol indexes using the minimum fixed bit width.
+- The encoder selects the smaller native representation; the decoder reconstructs the exact original bytes.
 - The compact DXF3 header and CRC32 are included in every size measurement. DXF1 files remain readable.
 
 The 7-bit representation stores eight ASCII characters in seven bytes when
-the bitstream is full. The DX header creates fixed overhead, so very small
+the bitstream is full. Adaptive alphabet storage can use fewer bits per
+character when the document contains a smaller character set. The DX header creates fixed overhead, so very small
 inputs can be larger as `.dx` than as `.txt`. This is a representation
 trade-off, not a claim that every possible input can be made smaller.
 
@@ -79,7 +82,7 @@ The Benchmark button and Tools > Benchmark Character Storage command:
 - Write `random_sample.txt` and `random_sample.dx` under
   `%TEMP%\\DXFS_Benchmark`.
 - Verify exact reconstruction by decoding the generated DX file.
-- Compare complete TXT and DX file sizes, including the DX header.
+- Compare complete TXT and DX file sizes, including the compact DXF3 header and checksum.
 - Report uppercase/lowercase letters, digits, spaces and symbols.
 - Report each generated character's frequency and its 7-bit payload cost.
 - Write a full report to `benchmark_report.txt` and display it in a
