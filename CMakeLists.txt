@@ -133,3 +133,7 @@ add_test(NAME adaptive_alphabet_roundtrip
         -DDXTOOL=$<TARGET_FILE:dxtool>
         -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/adaptive_alphabet.cmake)
+
+add_executable(dxformat_test tests/format_test.cpp)
+target_link_libraries(dxformat_test PRIVATE dxfmt)
+add_test(NAME format_validation COMMAND $<TARGET_FILE:dxformat_test>)
