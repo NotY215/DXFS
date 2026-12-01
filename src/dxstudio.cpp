@@ -1322,10 +1322,14 @@ static void doPaste() {
     }
     CloseClipboard();
 
-    std::string txt;
-    try { txt = dx::normalizeDigitStream(raw); }
-    catch (...) { g.message = "Clipboard has no digits"; return; }
-    if (txt.empty()) { g.message = "No digits in clipboard"; return; }
+    std::string txt = raw;
+    for (unsigned char ch : txt) {
+        if (ch < 32 || ch > 126) {
+            g.message = "Clipboard contains unsupported non-printable or non-ASCII text";
+            return;
+        }
+    }
+    if (txt.empty()) { g.message = "Clipboard has no printable ASCII characters"; return; }
 
     ensureEditable();
     beginEdit(false);
@@ -2011,10 +2015,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (g.genState == App::GenState::Running) return 0;
-        char ch = 0;
-        if (wp >= '0' && wp <= '9') ch = (char)wp;
-        else if (wp == '.')         ch = '.';
-        if (!ch) return 0;
+        // DX Studio edits printable ASCII text and digit streams.
+        // The native Packed writer preserves each accepted byte exactly.
+        if (wp < 32 || wp > 126) return 0;
+        const char ch = static_cast<char>(wp);
 
         if (totalDigits() >= MAX_BUFFER) {
             g.message = "Buffer size limit reached";
@@ -2114,7 +2118,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case IDM_ABOUT:
             MessageBoxW(hwnd,
                 L"DX Studio — DXFS editor\n\n"
-                L"Notepad-style editing with selection, undo, and\n"
+                L"ASCII character editing with selection, undo, and\n"
                 L"streaming generation of 9 mathematical constants.\n\n"
                 L"Dots count as half a digit in the density statistic.\n\n"
                 L"Ctrl+Z/Y undo/redo   Ctrl+A select all\n"
