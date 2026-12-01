@@ -127,3 +127,9 @@ add_test(NAME ascii_text_roundtrip
         -DDXTOOL=$<TARGET_FILE:dxtool>
         -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/text_roundtrip.cmake)
+
+add_test(NAME adaptive_alphabet_roundtrip
+        COMMAND ${CMAKE_COMMAND}
+        -DDXTOOL=$<TARGET_FILE:dxtool>
+        -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/adaptive_alphabet.cmake)
