@@ -53,6 +53,8 @@ namespace dx {
     // expose packed primitives for blockstore.cpp
     std::vector<uint8_t> encPackedExported(const std::string& d);
     std::string          decPackedExported(const std::vector<uint8_t>& p, uint64_t count);
+    std::vector<uint8_t> encHuffmanExported(const std::string& input);
+    std::string          decHuffmanExported(const std::vector<uint8_t>& payload, uint64_t count);
 
     // Generators
     std::string constantDigits(uint8_t id, uint64_t count);
