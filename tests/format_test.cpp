@@ -55,6 +55,14 @@ int main() {
                 "skewed text did not select DXH adaptive Huffman storage");
         roundTrip(skewedText);
 
+        std::string alternating;
+        alternating.reserve(40000);
+        for (int i = 0; i < 20000; ++i) alternating += (i & 1) ? 'B' : 'A';
+        dx::File contextPacked = dx::encode(alternating, "packed");
+        require(!contextPacked.payload.empty() && contextPacked.payload[0] == 6,
+                "predictable alternating text did not select DXP context storage");
+        roundTrip(alternating);
+
         std::string threeSymbols;
         threeSymbols.reserve(30000);
         for (int i = 0; i < 10000; ++i) {
