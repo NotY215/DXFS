@@ -88,7 +88,7 @@ struct Editor {
     std::string path;
     dx::File    file;
     std::string digits;
-    std::string encMode = "auto";
+    std::string encMode = "packed";
 
     uint64_t cursor   = 0;
     uint64_t topLine  = 0;
@@ -164,9 +164,9 @@ struct Editor {
                 "  Backspace    delete digit before cursor",
                 "  Del          delete digit at cursor",
                 "",
-                "  :w [file]    save (auto-picks the smallest codec)",
+                "  :w [file]    save using native Packed storage",
                 "  :wq          save and quit          :q  quit   :q!  force quit",
-                "  :mode M      force codec: auto|packed|rle|pattern",
+                
                 "  :gen pi N    generate N digits of pi (stored as a constant)",
                 "  :gen e  N    generate N digits of e",
                 "  :gen lcg N S generate N pseudo-random digits from seed S",
@@ -282,7 +282,7 @@ struct Editor {
     void save(const std::string& p) {
         if (p.empty()) { message = "no file name"; return; }
         try {
-            file = dx::encode(digits, encMode);
+            file = dx::encode(digits, "packed");
             auto bytes = dx::serialize(file);
             std::ofstream out(p, std::ios::binary);
             if (!out) { message = "cannot write " + p; return; }
@@ -389,14 +389,6 @@ struct Editor {
             std::string p; is >> p;
             save(p.empty() ? path : p);
             if (!dirty) running = false;
-        } else if (op == "mode") {
-            std::string m; is >> m;
-            if (m == "auto" || m == "packed" || m == "rle" || m == "pattern") {
-                encMode = m;
-                message = "codec mode: " + m;
-            } else {
-                message = "mode must be auto|packed|rle|pattern";
-            }
         } else if (op == "gen") {
             std::string kind; uint64_t n = 0;
             is >> kind >> n;
@@ -411,7 +403,7 @@ struct Editor {
             std::snprintf(buf, sizeof buf,
                           "codec=%s  digits=%zu  stored=%llu  mode=%s  %s",
                           dx::kindName(file.kind), digits.size(),
-                          (unsigned long long)file.count, encMode.c_str(),
+                          (unsigned long long)file.count, "packed",
                           dirty ? "(modified)" : "(saved)");
             message = buf;
         } else {
