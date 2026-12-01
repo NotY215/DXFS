@@ -175,7 +175,12 @@ static std::vector<uint8_t> encPacked(const std::string& d) {
 }
 
 static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
-    if (p.empty()) return "";
+    if (count > uint64_t((std::numeric_limits<size_t>::max)()))
+        throw std::runtime_error("DX output exceeds addressable memory");
+    if (p.empty()) {
+        if (count != 0) throw std::runtime_error("empty Packed payload for nonempty data");
+        return "";
+    }
     uint8_t flag = p[0];
     std::string out;
     out.reserve((size_t)count);
@@ -600,8 +605,10 @@ std::optional<File> deserialize(const std::vector<uint8_t>& b, std::string* err)
     f.count = get64(8);
     uint64_t plen = get64(16);
     uint64_t csum = get64(24);
-    if (b.size() < HDR_SIZE + plen)          return fail("truncated payload");
-    f.payload.assign(b.begin() + HDR_SIZE, b.begin() + HDR_SIZE + plen);
+    if (plen > uint64_t(b.size() - HDR_SIZE)) return fail("truncated payload");
+    if (plen != uint64_t(b.size() - HDR_SIZE)) return fail("unexpected trailing file data");
+    if (b[5] > uint8_t(Kind::Lz)) return fail("unknown DX codec kind");
+    f.payload.assign(b.begin() + HDR_SIZE, b.end());
     if (fnv1a(f.payload.data(), f.payload.size()) != csum) return fail("checksum mismatch");
     return f;
 }
