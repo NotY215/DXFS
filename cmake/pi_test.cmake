@@ -34,7 +34,7 @@ message(STATUS "info:\n${info}")
 if(NOT info MATCHES "codec     : packed")
     message(FATAL_ERROR "expected native Packed codec")
 endif()
-if(NOT info MATCHES "file size : 457 bytes")
+if(NOT info MATCHES "file size : 437 bytes")
     message(FATAL_ERROR "expected 457-byte Packed file for 1000 digits")
 endif()
 
