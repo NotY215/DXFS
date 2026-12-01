@@ -38,10 +38,10 @@ So a full 19-digit group can occupy 8 bytes instead of 19 ASCII bytes, before fr
 
 For ten digits plus a decimal point, N=11.
 
-11^18 = 555,991,731,349,223,148,1, which is below 2^64.
-11^19 = 6,115,908,044,841,454,629, also below 2^64.
+11^18 = 5,559,917,313,492,231,481, which is below 2^64.
+11^19 = 61,159,090,448,414,546,391, which exceeds 2^64.
 
-The current DXFS Base-11 implementation uses groups up to 18 symbols, a conservative size within the integer bound. Group size is a format implementation choice and must be changed only with matching encoder, decoder and compatibility updates.
+Therefore 18 is the largest base-11 group length that fits in an unsigned 64-bit integer. This matches the current DXFS Base-11 implementation's maximum group size.
 
 ## 5. DXFS mapping
 
