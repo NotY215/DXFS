@@ -114,3 +114,25 @@ The Packed encoder compares the complete DXH payload with 7-bit ASCII,
 adaptive fixed-width alphabet, and mixed-radix candidates. DXH is selected
 only when its complete payload is strictly smaller. This is a statistical
 representation, not a promise to beat ASCII for every possible input.
+
+
+### Flag 6: DXP adaptive context arithmetic
+
+DXP is a context-predictive representation. It maintains a small adaptive
+frequency model for each previous ASCII symbol, plus an initial start context.
+The next symbol is encoded using the frequency distribution associated with
+the preceding symbol. The encoder and decoder begin with identical uniform
+models and update the same context counts after every decoded or encoded
+symbol, so no model table needs to be stored in the file.
+
+The interval coder uses integer arithmetic and emits a final bitstream after
+the declared character sequence. Context counts are periodically rescaled to
+keep arithmetic bounded. DXP is particularly effective on data with repeated
+transitions or predictable local sequences. It can be less effective on
+unpredictable data, so Packed compares its complete payload with all other
+representations and selects it only when smaller.
+
+DXP is a DXFS-designed format implementation using established ideas from
+adaptive context modeling and arithmetic coding. Context modeling is a
+well-established research direction; the project-specific contribution is
+the deterministic model, compact flag layout, and its integration into DXF3.
