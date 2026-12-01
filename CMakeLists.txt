@@ -41,6 +41,7 @@ endif()
 add_library(dxfmt STATIC
         src/format.cpp
         src/dx_entropy.cpp
+        src/dx_context.cpp
         src/blockstore.cpp
 )
 target_include_directories(dxfmt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
