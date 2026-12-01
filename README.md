@@ -2,7 +2,7 @@
 
 DXFS is a native character-and-digit storage format and editor written in C++20.
 A `.dx` file stores supported ASCII character sequences in DXFS's own Packed
-representation. It is not intended to be a wrapper around an intermediate
+representation inside the compact DXF3 container. DXF1 files remain readable. It is not intended to be a wrapper around an intermediate
 TXT, DOCX, PDF or archive file.
 
 ## Native Packed storage
@@ -103,9 +103,9 @@ Studio save operation.
 
 ## Tests
 
-CTest includes packed digit round-trip, ASCII text round-trip, π generator
-output, legacy LZ reader round-trip, decimal-point round-trip and DXF2
-block-store validation.
+CTest includes packed digit round-trip, repeated-data round-trip, adaptive
+alphabet round-trip, ASCII text round-trip, π generation, decimal-point
+round-trip and DXF2 block-store validation.
 
 ```sh
 ctest --test-dir build -C Release --output-on-failure
