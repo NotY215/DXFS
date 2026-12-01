@@ -12,14 +12,14 @@ spaces, punctuation, symbols and ASCII control characters.
 
 - Digit-only streams retain the existing base-10 packed representation.
 - Digit streams containing a decimal point retain the existing base-11 packed representation.
-- General ASCII text compares continuous 7-bit, adaptive fixed-width alphabet, blockwise mixed-radix alphabet storage, and DXH adaptive canonical Huffman coding.
-- Alphabet representations store each distinct ASCII symbol once. Fixed-width indexes are fast; mixed-radix blocks reduce unused code space for selected alphabet sizes; DXH assigns shorter codes to frequent symbols.
+- General ASCII text compares continuous 7-bit, adaptive fixed-width alphabet, blockwise mixed-radix alphabet storage, and DXH adaptive canonical Huffman coding, and DXP context-predictive arithmetic coding.
+- Alphabet representations store each distinct ASCII symbol once. Fixed-width indexes are fast; mixed-radix blocks reduce unused code space for selected alphabet sizes; DXH assigns shorter codes to frequent symbols, while DXP learns which symbols tend to follow each previous symbol.
 - The encoder selects the smaller native representation; the decoder reconstructs the exact original bytes.
 - The compact DXF3 header and CRC32 are included in every size measurement. DXF1 files remain readable.
 
 The 7-bit representation stores eight ASCII characters in seven bytes when
 the bitstream is full. Adaptive alphabet storage can use fewer bits per
-character when the document contains a smaller character set. DXH can use fewer bits when symbol frequencies are uneven, at the cost of a per-file code table. The compact DX header creates fixed overhead, so very small
+character when the document contains a smaller character set. DXH can use fewer bits when symbol frequencies are uneven, at the cost of a per-file code table. DXP can exploit predictable local transitions without storing a model table. The compact DX header creates fixed overhead, so very small
 inputs can be larger as `.dx` than as `.txt`. This is a representation
 trade-off, not a claim that every possible input can be made smaller.
 
