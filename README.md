@@ -19,7 +19,7 @@ spaces, punctuation, symbols and ASCII control characters.
 
 The 7-bit representation stores eight ASCII characters in seven bytes when
 the bitstream is full. Adaptive alphabet storage can use fewer bits per
-character when the document contains a smaller character set. The DX header creates fixed overhead, so very small
+character when the document contains a smaller character set. The compact DX header creates fixed overhead, so very small
 inputs can be larger as `.dx` than as `.txt`. This is a representation
 trade-off, not a claim that every possible input can be made smaller.
 
