@@ -1089,7 +1089,7 @@ static void runBenchmark() {
             "AB", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
-            R"DX( !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~)DX"
+            R"DX( !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~)DX"
         };
         for (const auto& pool : pools) {
             std::string probe;
@@ -1142,7 +1142,7 @@ static bool doSaveAs() {
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g.hwnd;
-    ofn.lpstrFilter = L"DX Files (*.dx)\0*.dx\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"DX Files (*.dx)\0*.dx\0";
     ofn.lpstrFile = fn;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrDefExt = L"dx";
