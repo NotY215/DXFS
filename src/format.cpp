@@ -184,9 +184,13 @@ static std::vector<uint8_t> encPacked(const std::string& d) {
             offset += take;
         }
 
+        // Flag 5: DXH canonical Huffman representation. It adapts code
+        // lengths to the actual per-file symbol frequencies.
+        std::vector<uint8_t> huffman = encHuffmanExported(d);
         const std::vector<uint8_t>* best = &sevenBit;
         if (compact.size() < best->size()) best = &compact;
         if (mixed.size() < best->size()) best = &mixed;
+        if (!huffman.empty() && huffman.size() < best->size()) best = &huffman;
         return *best;
     }
     out.push_back(dot ? 1 : 0);
@@ -294,6 +298,8 @@ static std::string decPacked(const std::vector<uint8_t>& p, uint64_t count) {
             ++produced;
         }
         return out;
+    } else if (flag == 5) {
+        return decHuffmanExported(p, count);
     } else if (flag == 4) {
         if (p.size() < 2) throw std::runtime_error("truncated mixed-radix alphabet header");
         const unsigned alphabetSize = p[1];
