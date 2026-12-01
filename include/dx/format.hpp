@@ -6,17 +6,18 @@
 
 namespace dx {
 
+    // DXF1 compatibility constants. New files are written as compact DXF3.
     inline constexpr uint8_t VERSION = 1;
     inline constexpr size_t  HDR_SIZE = 32;
 
     enum class Kind : uint8_t {
-        Packed   = 0,   // digit packing, 7-bit ASCII, or adaptive per-file alphabet
+        Packed   = 0,   // digits, 7-bit ASCII, adaptive alphabet, or mixed-radix packing
         Rle      = 1,
         Constant = 2,
         Lcg      = 3,
         Pattern  = 4,
         Blocked  = 5,
-    Lz       = 6,   // dictionary references to earlier digit sequences
+        Lz       = 6,   // legacy dictionary references to earlier digit sequences
     };
 
     const char* kindName(Kind k);
@@ -47,7 +48,7 @@ namespace dx {
                                      std::string* err = nullptr);
 
     std::string materialize(const File& f);
-    File        encode(const std::string& digits, const std::string& mode = "auto");
+    File        encode(const std::string& digits, const std::string& mode = "packed");
 
     // expose packed primitives for blockstore.cpp
     std::vector<uint8_t> encPackedExported(const std::string& d);
