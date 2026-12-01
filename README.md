@@ -13,7 +13,7 @@ spaces, punctuation, symbols and ASCII control characters.
 - Digit-only streams retain the existing base-10 packed representation.
 - Digit streams containing a decimal point retain the existing base-11 packed representation.
 - General ASCII text compares continuous 7-bit packing with adaptive per-file alphabet packing.\n- Adaptive alphabet packing stores each distinct ASCII symbol once and encodes symbol indexes using the minimum fixed bit width.\n- The encoder selects the smaller native representation; the decoder reconstructs the exact original bytes.
-- The DX container header and checksum are included in every size measurement.
+- The compact DXF3 header and CRC32 are included in every size measurement. DXF1 files remain readable.
 
 The 7-bit representation stores eight ASCII characters in seven bytes when
 the bitstream is full. The DX header creates fixed overhead, so very small
