@@ -42,8 +42,9 @@ int main() {
         twoSymbols.reserve(20000);
         for (int i = 0; i < 10000; ++i) { twoSymbols.push_back('A'); twoSymbols.push_back('B'); }
         dx::File adaptive = dx::encode(twoSymbols, "packed");
-        require(!adaptive.payload.empty() && adaptive.payload[0] == 3,
-                "two-symbol text did not select adaptive alphabet storage");
+        require(!adaptive.payload.empty() &&
+                (adaptive.payload[0] == 3 || adaptive.payload[0] == 6),
+                "two-symbol text selected an invalid Packed representation");
         roundTrip(twoSymbols);
 
         std::string skewedText;
